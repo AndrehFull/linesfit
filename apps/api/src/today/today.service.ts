@@ -55,7 +55,7 @@ export class TodayService {
       nextWorkout = {
         planId: plan.id,
         day,
-        suggestions: suggestLoads(day.exercises, completed),
+        suggestions: suggestLoads(day.exercises, completed, now),
         inProgressWorkoutId: inProgress?.id ?? null,
         completedToday,
         adjustedForCheckIn: note,

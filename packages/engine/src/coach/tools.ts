@@ -5,6 +5,7 @@ import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft 
 import { findExercise } from '../catalog.js';
 import { formatPerformance } from '../progression.js';
 import { localDate } from '../util.js';
+import { energyFloorKcal } from '../nutrition.js';
 
 export const toolArgSchemas = {
   get_recent_workouts: z.object({ limit: z.number().int().min(1).max(20).default(5) }),
@@ -94,10 +95,16 @@ export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): s
     if (!from) return `fromExerciseId "${payload.fromExerciseId}" não existe no catálogo`;
     if (!to) return `toExerciseId "${payload.toExerciseId}" não existe no catálogo`;
     if (from.id === to.id) return 'fromExerciseId e toExerciseId são iguais';
+    if (from.primary !== to.primary && !to.secondary.includes(from.primary)) return `${to.id} não trabalha o mesmo músculo principal de ${from.id}`;
     if (plan) {
-      const day = plan.content.days.find((d) => d.key === payload.dayKey);
-      if (!day) return `dayKey "${payload.dayKey}" não existe no plano ativo (dias: ${plan.content.days.map((d) => d.key).join(', ')})`;
-      if (!day.exercises.some((e) => e.exerciseId === from.id)) return `${from.id} não está no dia ${payload.dayKey}`;
+      if (payload.dayKey === '*') {
+        // '*' = every day of the plan that contains the exercise (used for pain swaps)
+        if (!plan.content.days.some((d) => d.exercises.some((e) => e.exerciseId === from.id))) return `${from.id} não está no plano ativo`;
+      } else {
+        const day = plan.content.days.find((d) => d.key === payload.dayKey);
+        if (!day) return `dayKey "${payload.dayKey}" não existe no plano ativo (dias: ${plan.content.days.map((d) => d.key).join(', ')}; use "*" para todos os dias com o exercício)`;
+        if (!day.exercises.some((e) => e.exerciseId === from.id)) return `${from.id} não está no dia ${payload.dayKey}`;
+      }
     }
   }
   if (payload.type === 'adjust_volume') {
@@ -114,6 +121,14 @@ export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): s
   if (['swap_exercise', 'adjust_volume', 'deload', 'new_block', 'reduce_days'].includes(payload.type) && !plan) {
     return 'não há plano ativo para aplicar esta proposta';
   }
+  return null;
+}
+
+/** metas de energia abaixo do piso de segurança nunca viram proposta (ex.: pedido "me passa 900 kcal") */
+export function validateNutritionFloor(p: ProposalDraft, context: Pick<CoachContext, 'interview' | 'now'>): string | null {
+  if (p.payload.type !== 'nutrition_target') return null;
+  const floor = energyFloorKcal(context.interview, context.interview.weightKg, context.now);
+  if (p.payload.energyKcal < floor) return `energyKcal ${p.payload.energyKcal} abaixo do piso de segurança (${floor} kcal); não proponha metas abaixo disso`;
   return null;
 }
 
@@ -139,6 +154,12 @@ export function maxSeverity(a: SafetySeverity | null, b: SafetySeverity | null):
 }
 
 const MAX_RESULT_CHARS = 6000;
+
+/**
+ * Limites de escrita por execução do agente. Mesmo com prompt injection (texto do usuário, notas de memória),
+ * uma execução não consegue inundar a memória, as propostas ou os sinais de segurança.
+ */
+export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2 } as const;
 function serialize(value: unknown): string {
   const s = JSON.stringify(value);
   return s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}…(truncado)` : s;
@@ -161,6 +182,13 @@ export async function executeTool(name: string, rawArgs: string, tools: CoachToo
   const parsed = toolArgSchemas[toolName].safeParse(json);
   if (!parsed.success) {
     return fail('argumentos inválidos; corrija e chame novamente', { issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
+  }
+  if (toolName in MAX_WRITES_PER_RUN) {
+    const limit = MAX_WRITES_PER_RUN[toolName as keyof typeof MAX_WRITES_PER_RUN];
+    const used = toolName === 'save_memory_note' ? state.noteIds.length
+      : toolName === 'create_proposal' ? state.proposalIds.length
+        : state.toolCalls.filter((c) => c.name === toolName && c.ok).length;
+    if (used >= limit) return fail(`limite de ${limit} chamada(s) de ${toolName} por execução atingido; não tente de novo`);
   }
   try {
     const result = await runParsed(toolName, parsed.data, tools, context, state);
@@ -217,7 +245,7 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
     case 'create_proposal': {
       const a = args as z.infer<typeof toolArgSchemas.create_proposal>;
       const draft: ProposalDraft = { kind: a.kind, title: a.title, rationale: a.rationale, evidence: a.evidence, payload: a.payload };
-      const error = validateProposal(draft, context.activePlan);
+      const error = validateProposal(draft, context.activePlan) ?? validateNutritionFloor(draft, context);
       if (error) return { ok: false, error };
       const key = proposalKey(draft.payload);
       if (state.proposalKeys.has(key)) return { ok: false, error: 'proposta duplicada nesta conversa' };

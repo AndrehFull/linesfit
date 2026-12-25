@@ -34,26 +34,18 @@ inclusive `@linesfit/contracts`/`database`/`engine`. `dev` = `node --watch`; `st
 | `SCHEDULER_ENABLED` | `true` (`false` em test) | liga o job horário |
 | `PROPOSAL_EXPIRY_DAYS` | 14 | propostas pendentes viram `expired` |
 | `SESSION_TTL_DAYS` / `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | 30 / 5 / 15 | auth |
-| `BODY_LIMIT` | 10mb | JSON (foto base64) |
+| `BODY_LIMIT` | 10mb | JSON só em `POST /v1/meals/analyze` (foto base64); demais rotas: 256 KB (413) |
 | `LOG_REQUESTS` | true fora de test | log de acesso com request_id |
 | `TRUST_PROXY` | — | `1`/`true` atrás de proxy (IP do rate limit) |
 
 `WEB_ORIGIN` aceita lista separada por vírgula.
 
-## Para o arquiteto promover em `packages/contracts`
+## Contratos
 
-1. **`PATCH /v1/auth/me`** (extra, implementado) — schema local em `src/auth/schemas.ts`:
-   ```ts
-   updateMeRequestSchema = z.object({
-     displayName: z.string().trim().min(1).max(80).optional(),
-     timezone: z.string().trim().min(1).max(64).optional(), // IANA validado com Intl; normalizado (america/recife → America/Recife)
-   }) // ao menos um campo; resposta: meSchema
-   ```
-   Sugestão para `API_ROUTES`: `updateMe: 'PATCH /v1/auth/me'`.
-2. Schemas de resposta não declarados hoje (o client web já usa estes formatos):
-   `consent` → `{ purpose, decision, documentVersion, decidedAt }`; `markRead` → `{ updated: number }`;
-   `insights/status` → `statusSignalSchema.array()`.
-3. Querystrings: `GET /workouts?limit&status`, `GET /progress?limit`, `GET /foods?q&limit`, `GET /coach/messages?limit&before`.
+`updateMe`, `listConsents`, `consentSchema`/`consentStateSchema`, `markRead*` já estão em `packages/contracts`; a API importa de lá
+(`src/auth/schemas.ts` só acrescenta a validação/normalização do fuso IANA) e valida as respostas com eles.
+`exportSchema` ganhou `consents` (histórico completo) e `profileVersions` (todas as versões da entrevista).
+Querystrings ainda fora do contrato: `GET /workouts?limit&status`, `GET /progress?limit`, `GET /foods?q&limit`, `GET /coach/messages?limit&before`.
 
 ## Comportamento dos endpoints (decisões onde o contrato é omisso)
 
@@ -96,6 +88,26 @@ inclusive `@linesfit/contracts`/`database`/`engine`. `dev` = `node --watch`; `st
 - Erros: sempre `apiErrorSchema`; validação zod → 400 com `details: [{ path, code, message }]`; recurso de outro usuário → 404;
   IDs de rota não-UUID → 400.
 - E-mail normalizado (minúsculas) e único globalmente. Export/delete não pedem senha (contrato sem corpo; sugestão: `DELETE /account { password }`).
+- **`GET /consents`** — última decisão por finalidade (`DISTINCT ON purpose`); finalidades nunca decididas ficam de fora.
+
+## Segurança (revisão de 25/12)
+
+- **CSRF**: além do cookie `SameSite=Lax`, métodos não-GET com `Origin` fora de `WEB_ORIGIN` → 403. Sem parser urlencoded.
+- **Corpo**: 256 KB por padrão (pré-checagem por `Content-Length`), `BODY_LIMIT` só na análise de foto; `\u0000` em qualquer string/chave
+  do JSON → 400 (Postgres rejeita NUL em text/jsonb, antes dava 500).
+- **Foto**: base64 válido + assinatura real (JPEG/PNG/WebP) igual ao `mimeType`, senão 400. Dimensões em pixels não são checadas (pendente).
+- **Login**: além de IP+e-mail, falhas por IP (qualquer e-mail) acima de `LOGIN_MAX_ATTEMPTS × 4` → 429 (password spraying). Cadastro
+  responde 409 para e-mail existente (enumeração aceita pela UX; sem rate limit de cadastro — pendente).
+- **Concorrência**: ativação de plano/metas usa `pg_advisory_xact_lock` por usuário+tipo (antes: 500 por `one_active_uidx` em
+  `GET /nutrition/targets`/generate simultâneos); concluir treino é condicional ao status; aceitar proposta reivindica (`pending → accepted`)
+  antes de aplicar e devolve para `pending` se a aplicação falhar; `createProposal` faz dedupe+insert sob advisory lock.
+- **Coach**: execuções do mesmo usuário são serializadas em memória (`KeyedMutex`, instância única); contexto leva as 40 notas mais
+  recentes; máx. 200 notas por usuário; o engine limita escrita por execução (3 notas, 2 propostas, 2 flags) e 8 ferramentas por passo.
+  Meta `nutrition_target` aceita nunca fica abaixo do piso de segurança (`energyFloorKcal` do engine).
+- **Logs**: `safeErrorMessage` remove `params:` de `DrizzleQueryError` (traziam conteúdo do usuário) no filtro de 500, eventos do coach,
+  scheduler e ai_usage. A chave OpenRouter é redigida pelo client do engine.
+- **Exclusão**: teste garante zero linhas com o `tenant_id` em todas as tabelas após `DELETE /account`.
+
 
 ## Coach (arquitetura)
 
@@ -119,7 +131,9 @@ Também remove sessões expiradas. Sem `ScheduleModule` (SCHEDULER_ENABLED=false
 
 ## Pendências / ideias
 
-- Rate limit de login em memória (instância única). Com réplicas, mover para Postgres/Redis.
+- Rate limit de login e fila do coach (`KeyedMutex`) em memória (instância única). Com réplicas, mover para Postgres/Redis/fila.
+- `zod` 4.4.3 tem GHSA-mrhx-c7xc-m3w5 (memória com coleções grandes); mitigado pelo limite de 256 KB; o engine fixa `zod` em `4.4.3` — subir para `^4.6.7` em conjunto.
+- Idempotência de `POST /coach/messages` (duplo clique gera duas mensagens, agora em sequência) — sugestão: header `Idempotency-Key`.
 - Coach em segundo plano roda no processo da API; se a latência/volume crescer, mover para fila (BullMQ), como previsto no doc 04.
 - Fim do deload: hoje o usuário volta via proposta `new_block` (alerta `block_finished`) ou `generate`; não há reversão automática.
 - Objetos de foto (R2) ainda não existem; quando houver, `DELETE /account` deve removê-los antes do cascade.

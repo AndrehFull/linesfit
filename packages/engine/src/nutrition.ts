@@ -66,6 +66,11 @@ export function estimateAdaptiveTdee(progress: ProgressEntry[], meals: Meal[], n
   return { tdee, days: Math.round(spanDays), avgIntake, deltaKg, coverage };
 }
 
+/** Piso de segurança de energia: max(TMB, 1500 kcal H / 1200 kcal M). Vale também para metas vindas de propostas. */
+export function energyFloorKcal(interview: Pick<Interview, 'sex' | 'birthYear' | 'heightCm'>, weightKg: number, now: Date): number {
+  return Math.max(Math.round(mifflinStJeor(interview, weightKg, now)), interview.sex === 'male' ? 1500 : 1200);
+}
+
 export function computeNutritionTargets(interview: Interview, input?: { progress: ProgressEntry[]; meals: Meal[]; now: Date }): NutritionTargets {
   const now = input?.now ?? new Date();
   const latestWeight = input?.progress
@@ -92,7 +97,7 @@ export function computeNutritionTargets(interview: Interview, input?: { progress
     explanation.push(`Gasto estimado pela fórmula de Mifflin-St Jeor (${Math.round(bmr)} kcal em repouso) × fator de atividade ${String(ACTIVITY_FACTORS[interview.activityLevel]).replace('.', ',')} → ~${Math.round(formulaTdee)} kcal/dia.`);
   }
 
-  const floor = Math.max(Math.round(bmr), interview.sex === 'male' ? 1500 : 1200);
+  const floor = energyFloorKcal(interview, weightKg, now);
   let energy = Math.round(tdee * GOAL_ENERGY_FACTOR[interview.goal]);
   explanation.push(`Meta com ${GOAL_TEXT[interview.goal]}.`);
   if (energy < floor) {

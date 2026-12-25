@@ -27,6 +27,7 @@ export {
 export { lastPerformance, formatPerformance } from './progression.js';
 export { estimateDayMinutes, MINUTES_PER_SET } from './plan.js';
 export { bestFoodMatch, findFood } from './foods.js';
+export { energyFloorKcal } from './nutrition.js';
 export { localDate, isoWeekKey } from './util.js';
 export { toolDefinitions } from './coach/tools.js';
 export { MOCK_THROW, type MockLlmClient } from './llm/mock.js';

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Food, Meal, MealAnalysis, MealItemInput, MealType } from '@linesfit/contracts';
-import { revalidateSoon, useApi, useMutation } from '@/lib/api/hooks';
+import { invalidate, revalidateSoon, useApi, useMutation } from '@/lib/api/hooks';
 import { getApi } from '@/lib/api';
 import { friendlyError, isApiError } from '@/lib/api/errors';
 import { formatGrams, formatKcal, formatLongDate, formatNumber, formatTime, localIsoDate, parseIsoDate } from '@/lib/format';
@@ -286,6 +286,7 @@ function PhotoAnalyze({ onItems, onManual }: { onItems: (items: DraftItem[]) => 
     setGranting(true);
     try {
       await getApi().consent({ purpose: 'ai_analysis', decision: 'granted', documentVersion: '1.0' });
+      void invalidate('consents');
       setNeedsConsent(false);
       if (file) void analyze(file);
     } catch (e) {

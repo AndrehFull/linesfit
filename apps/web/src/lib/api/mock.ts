@@ -3,7 +3,7 @@ import {
   completeWorkoutRequestSchema, registerRequestSchema, loginRequestSchema,
 } from '@linesfit/contracts';
 import type {
-  CheckIn, CoachMessage, CoachNote, CoachProposal, ConsentRequest, Interview, Me, Meal, MealItemInput, MealType,
+  CheckIn, CoachMessage, CoachNote, CoachProposal, Consent, ConsentRequest, Interview, Me, Meal, MealItemInput, MealType,
   MetricLine, MetricPoint, MuscleGroup, MuscleState, NutritionTargets, PlanDay, Profile, ProgressEntry,
   ProposalPayload, StatusSignal, TrainingPlan, TrainingPlanContent, Workout, WorkoutSet, LoadSuggestion,
   SendCoachMessageResponse, MealAnalysis, BodySnapshot, Measurements,
@@ -28,7 +28,8 @@ export interface MockState {
   password: string;
   me: Me;
   profile: Profile;
-  consents: ConsentRequest[];
+  /** `decidedAt` ausente em estados antigos do localStorage */
+  consents: Array<ConsentRequest & { decidedAt?: string }>;
   plans: TrainingPlan[];
   workouts: Workout[];
   progress: ProgressEntry[];
@@ -327,6 +328,15 @@ export function seedDemo(now: Date, seed = 7, email = 'demo@linesfit.app'): Mock
     plans: [planV1, planV2], workouts, progress, checkIns, meals, targets, messages,
     proposals: [pAccepted, pRow, pShoulder], notes, focusMuscles: ['shoulders'],
   };
+}
+
+/** Última decisão por finalidade (mesma regra do GET /v1/consents). */
+export function latestConsents(s: Pick<MockState, 'consents' | 'me'>): Consent[] {
+  const latest = new Map<Consent['purpose'], Consent>();
+  for (const c of s.consents) {
+    latest.set(c.purpose, { purpose: c.purpose, decision: c.decision, documentVersion: c.documentVersion ?? '1.0', decidedAt: c.decidedAt ?? s.me.createdAt });
+  }
+  return [...latest.values()];
 }
 
 function msg(rand: () => number, role: CoachMessage['role'], trigger: CoachMessage['trigger'], at: Date, proposalIds: string[], content: string, read = true, safety: CoachMessage['safety'] = null): CoachMessage {
@@ -813,7 +823,13 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       return s.profile;
     }, true),
 
-    consent: (body) => run(() => { authed().consents.push(body); }, true),
+    consent: (body) => run(() => {
+      const record = { purpose: body.purpose, decision: body.decision, documentVersion: body.documentVersion ?? '1.0', decidedAt: iso(now()) };
+      authed().consents.push(record);
+      return record;
+    }, true),
+
+    listConsents: () => run(() => latestConsents(authed())),
 
     generatePlan: () => run(() => {
       const s = authed();
@@ -1040,7 +1056,9 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
     markRead: (ids) => run(() => {
       const s = authed();
       const t = iso(now());
-      s.messages.forEach((m) => { if (!m.readAt && (!ids || !ids.length || ids.includes(m.id))) m.readAt = t; });
+      let updated = 0;
+      s.messages.forEach((m) => { if (!m.readAt && (!ids || !ids.length || ids.includes(m.id))) { m.readAt = t; updated++; } });
+      return { updated };
     }, true),
 
     proposals: (status) => run(() => [...authed().proposals].filter((p) => !status || p.status === status).sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
@@ -1081,6 +1099,8 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       return {
         exportedAt: iso(now()), me: s.me, profile: s.profile, plans: s.plans, workouts: s.workouts, progress: s.progress,
         checkIns: s.checkIns, meals: s.meals, coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
+        consents: s.consents.map((c) => ({ purpose: c.purpose, decision: c.decision, documentVersion: c.documentVersion ?? '1.0', decidedAt: c.decidedAt ?? s.me.createdAt })),
+        profileVersions: s.profile.interview ? [s.profile] : [],
       };
     }),
 

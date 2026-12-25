@@ -38,9 +38,12 @@ describe('validação e erros padronizados', () => {
     expect(apiErrorSchema.parse(res.body).message).toMatch(/grande demais/);
   });
 
-  it('corpo de ~8 MB (foto base64) passa pelo parser', async () => {
-    const res = await agent.post('/v1/meals').send({ mealType: 'lunch', items: [], blob: 'x'.repeat(8 * 1024 * 1024) });
+  it('corpo de ~8 MB passa pelo parser só na análise de foto; nas demais rotas → 413', async () => {
+    const res = await agent.post('/v1/meals/analyze').send({ mimeType: 'image/gif', imageBase64: 'x'.repeat(8 * 1024 * 1024) });
     expect(res.status).toBe(400); // inválido pelo schema, mas não 413
+    const other = await agent.post('/v1/meals').send({ mealType: 'lunch', items: [], blob: 'x'.repeat(8 * 1024 * 1024) });
+    expect(other.status).toBe(413);
+    apiErrorSchema.parse(other.body);
   });
 
   it('profile inválido → 400', async () => {

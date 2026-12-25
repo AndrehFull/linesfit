@@ -108,7 +108,7 @@ function WorkoutCard({ today }: { today: Today }) {
       <div className="workout-card__head">
         <span className="day-badge" aria-hidden="true">{day.key}</span>
         <div className="grow">
-          <span className="eyebrow">{nw.completedToday ? 'Treino de hoje · concluído' : nw.inProgressWorkoutId ? 'Em andamento' : 'Treino do dia'}</span>
+          <span className="eyebrow">{nw.completedToday ? 'Próximo treino' : nw.inProgressWorkoutId ? 'Em andamento' : 'Treino do dia'}</span>
           <h2>{day.name}</h2>
           <p className="small muted">{day.exercises.length} exercícios · {totalSets} séries · ~{estMin} min</p>
         </div>

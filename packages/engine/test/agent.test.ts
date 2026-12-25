@@ -31,7 +31,7 @@ describe('runCoachAgent com LLM', () => {
     expect(r.model).toBe('mock-model');
     expect(r.provider).toBe('mock');
     expect(r.promptVersion).toBe(COACH_PROMPT_VERSION);
-    expect(COACH_PROMPT_VERSION).toBe('coach-v1');
+    expect(COACH_PROMPT_VERSION).toBe('coach-v2');
     // segunda chamada recebeu o resultado da ferramenta
     const second = llm.calls[1]!.messages;
     const toolMsg = second.find((m) => m.role === 'tool')!;

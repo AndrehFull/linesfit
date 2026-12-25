@@ -8,18 +8,20 @@ import {
   and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, inArray, isNull, lt, ne, type Database, type SQL,
 } from '@linesfit/database';
 import {
-  applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, generateTrainingPlan, runCoachAgent,
+  applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent,
   type CoachContext, type HistoryInput,
 } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { LlmRegistry } from '../ai/llm.registry.js';
 import { daysAgo, localDate } from '../common/time.js';
+import { safeErrorText } from '../common/safe-error.js';
 import type { AuthUser } from '../common/types.js';
 import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
 import { sumTotals } from '../domain/nutrition-math.js';
-import { findUser, latestInterview, owned } from '../domain/queries.js';
+import { findUser, latestInterview, loadProgress, owned } from '../domain/queries.js';
+import { KeyedMutex } from '../common/keyed-mutex.js';
 import { HistoryService } from '../history/history.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { ProfileService } from '../profile/profile.service.js';
@@ -42,11 +44,15 @@ export interface CoachRunOutcome {
 }
 
 const RECENT_MESSAGES = 12;
+/** notas de memória enviadas ao modelo (mais recentes); limita custo/tamanho do contexto */
+export const MAX_CONTEXT_NOTES = 40;
 const NO_PROFILE_REPLY = 'Antes de conversarmos, complete sua entrevista inicial: preciso conhecer seu objetivo, rotina e histórico para orientar seus treinos e sua alimentação.';
 
 @Injectable()
 export class CoachService {
   private readonly logger = new Logger('Coach');
+  /** Uma execução do coach por usuário por vez (instância única; ver NOTES.md). */
+  private readonly runs = new KeyedMutex();
 
   constructor(
     @InjectDb() private readonly db: Database,
@@ -68,7 +74,13 @@ export class CoachService {
    * vincula propostas e registra uso em ai_usage_log (também no modo offline).
    * Retorna null quando o usuário ainda não tem entrevista e o gatilho não é uma mensagem dele.
    */
-  async run(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras = {}): Promise<CoachRunOutcome | null> {
+  run(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras = {}): Promise<CoachRunOutcome | null> {
+    // Serializa gatilhos simultâneos do mesmo usuário (ex.: check-in + refeição, duplo envio no chat):
+    // cada execução vê as mensagens/propostas da anterior, evitando respostas e propostas duplicadas.
+    return this.runs.run(user.userId, () => this.runUnlocked(user, trigger, extras));
+  }
+
+  private async runUnlocked(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras): Promise<CoachRunOutcome | null> {
     const now = extras.now ?? new Date();
     await this.expireStaleProposals(user, now);
     const recent = await this.recentMessages(user);
@@ -91,7 +103,7 @@ export class CoachService {
     });
     const llm = this.llm.coach();
     const result = await runCoachAgent({ context, tools, llm });
-    if (result.error) this.logger.warn(`coach caiu para offline (${trigger}): ${result.error.slice(0, 200)}`);
+    if (result.error) this.logger.warn(`coach caiu para offline (${trigger}): ${safeErrorText(result.error).slice(0, 200)}`);
 
     const aiRunId = await this.aiUsage.log(user, {
       task: `coach:${trigger}`, provider: result.provider ?? (result.mode === 'offline' ? 'offline' : null), model: result.model,
@@ -122,7 +134,7 @@ export class CoachService {
     recent: CoachContext['recentMessages'], extras: CoachRunExtras,
   ): Promise<CoachContext> {
     const today = localDate(user.timezone, history.now);
-    const [me, notes] = await Promise.all([findUser(this.db, user), this.listNotes(user)]);
+    const [me, notes] = await Promise.all([findUser(this.db, user), this.recentNotes(user, MAX_CONTEXT_NOTES)]);
     const todayMeals = history.meals.filter((m) => localDate(user.timezone, new Date(m.eatenAt)) === today);
     const totals = sumTotals(todayMeals);
     const context: CoachContext = {
@@ -275,6 +287,35 @@ export class CoachService {
   async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
     const current = await this.pendingProposal(user, id);
     const payload = proposalPayloadSchema.parse(current.payload);
+    // Reivindica a proposta ANTES de aplicar: dois aceites simultâneos não podem gerar duas versões do plano.
+    await this.decide(user, id, 'accepted');
+    try {
+      const { plan, targets } = await this.applyProposal(user, current, payload);
+      let proposal: CoachProposal;
+      if (plan) {
+        const [row] = await this.db.update(coachProposals).set({ appliedPlanId: plan.id, updatedAt: new Date() })
+          .where(and(owned(coachProposals, user), eq(coachProposals.id, id))).returning();
+        proposal = toCoachProposal(row!);
+      } else {
+        proposal = (await this.listProposalsById(user, [id]))[0]!;
+      }
+      return { proposal, plan, targets };
+    } catch (error) {
+      // falhou ao aplicar: devolve para pendente (o usuário pode tentar de novo)
+      await this.db.update(coachProposals).set({ status: 'pending', decidedAt: null, updatedAt: new Date() })
+        .where(and(owned(coachProposals, user), eq(coachProposals.id, id), eq(coachProposals.status, 'accepted')));
+      throw error;
+    }
+  }
+
+  private async listProposalsById(user: AuthUser, ids: string[]): Promise<CoachProposal[]> {
+    const rows = await this.db.select().from(coachProposals).where(and(owned(coachProposals, user), inArray(coachProposals.id, ids)));
+    return rows.map(toCoachProposal);
+  }
+
+  private async applyProposal(
+    user: AuthUser, current: { id: string; title: string; rationale: string }, payload: ReturnType<typeof proposalPayloadSchema.parse>,
+  ): Promise<{ plan: TrainingPlan | null; targets: NutritionTargets | null }> {
     let plan: TrainingPlan | null = null;
     let targets: NutritionTargets | null = null;
     const snapshot = { source: 'proposal', proposalId: current.id, payload };
@@ -300,19 +341,31 @@ export class CoachService {
         plan = await this.plans.activateTrainingPlan(user, { content, rationale }, snapshot);
       }
     }
-    const proposal = await this.decide(user, id, 'accepted', plan?.id ?? null);
-    return { proposal, plan, targets };
+    return { plan, targets };
   }
 
-  private async applyNutritionTarget(user: AuthUser, energyKcal: number, proteinGrams: number, title: string): Promise<NutritionTargets> {
+  private async applyNutritionTarget(user: AuthUser, requestedKcal: number, proteinGrams: number, title: string): Promise<NutritionTargets> {
     const base = await this.plans.refreshNutritionTargets(user);
+    // Piso de segurança (mesmo do engine): proposta nenhuma — do LLM, offline ou forjada — leva a meta abaixo dele.
+    const interviewRow = await latestInterview(this.db, user);
+    let energyKcal = requestedKcal;
+    let floorNote = '';
+    if (interviewRow) {
+      const interview = interviewSchema.parse(interviewRow.responses);
+      const [lastWeighIn] = (await loadProgress(this.db, user, { limit: 30 })).filter((p) => p.weightKg !== null);
+      const floor = energyFloorKcal(interview, lastWeighIn?.weightKg ?? interview.weightKg, new Date());
+      if (energyKcal < floor) {
+        energyKcal = floor;
+        floorNote = ` Ajustada para ${floor} kcal, o piso de segurança.`;
+      }
+    }
     const fatGrams = base?.fatGrams ?? Math.round((energyKcal * 0.25) / 9);
     const carbohydrateGrams = Math.max(0, Math.round((energyKcal - proteinGrams * 4 - fatGrams * 9) / 4));
     return this.plans.saveNutritionTargets(user, {
       energyKcal, proteinGrams, fatGrams, carbohydrateGrams,
       tdeeKcal: base?.tdeeKcal ?? energyKcal,
       method: base?.method ?? 'formula',
-      explanation: `Meta ajustada pelo coach (${title}). ${base?.explanation ?? ''}`.trim().slice(0, 1000),
+      explanation: `Meta ajustada pelo coach (${title}).${floorNote} ${base?.explanation ?? ''}`.trim().slice(0, 1000),
     }, 'coach');
   }
 
@@ -323,6 +376,13 @@ export class CoachService {
   async listNotes(user: AuthUser): Promise<CoachNote[]> {
     const rows = await this.db.select().from(coachNotes).where(owned(coachNotes, user)).orderBy(asc(coachNotes.createdAt));
     return rows.map(toCoachNote);
+  }
+
+  /** Notas mais recentes (até `limit`), em ordem cronológica. */
+  private async recentNotes(user: AuthUser, limit: number): Promise<CoachNote[]> {
+    const rows = await this.db.select().from(coachNotes).where(owned(coachNotes, user))
+      .orderBy(desc(coachNotes.createdAt), desc(coachNotes.id)).limit(limit);
+    return rows.reverse().map(toCoachNote);
   }
 
   async deleteNote(user: AuthUser, id: string): Promise<void> {

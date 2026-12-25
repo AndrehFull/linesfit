@@ -1,17 +1,26 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import type { ConsentRequest, Interview, Profile } from '@linesfit/contracts';
-import { and, consents, eq, interviewResponses, isNull, users, type Database } from '@linesfit/database';
+import { consentPurposeSchema, type Consent, type ConsentRequest, type ConsentState, type Interview, type Profile } from '@linesfit/contracts';
+import { and, asc, consents, desc, eq, interviewResponses, isNull, sql, users, type Database, type DbExecutor } from '@linesfit/database';
 import { isUniqueViolation } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { toProfile } from '../domain/mappers.js';
 import { latestInterview } from '../domain/queries.js';
 
-export interface ConsentRecord {
-  purpose: ConsentRequest['purpose'];
-  decision: ConsentRequest['decision'];
-  documentVersion: string;
-  decidedAt: string;
+type ConsentRow = typeof consents.$inferSelect;
+
+function toConsent(row: ConsentRow): Consent | null {
+  const purpose = consentPurposeSchema.safeParse(row.purpose);
+  if (!purpose.success) return null;
+  return { purpose: purpose.data, decision: row.decision, documentVersion: row.documentVersion, decidedAt: row.decidedAt.toISOString() };
+}
+
+/** Histórico completo de decisões (cronológico) — usado no export. */
+export async function listConsentHistory(db: DbExecutor, user: { tenantId: string; userId: string }): Promise<Consent[]> {
+  const rows = await db.select().from(consents)
+    .where(and(eq(consents.tenantId, user.tenantId), eq(consents.userId, user.userId)))
+    .orderBy(asc(consents.decidedAt), asc(consents.createdAt), asc(consents.id));
+  return rows.map(toConsent).filter((c): c is Consent => c !== null);
 }
 
 @Injectable()
@@ -43,11 +52,19 @@ export class ProfileService {
     throw new ConflictException('Não foi possível salvar o perfil agora. Tente novamente.');
   }
 
-  async recordConsent(user: AuthUser, input: ConsentRequest): Promise<ConsentRecord> {
+  async recordConsent(user: AuthUser, input: ConsentRequest): Promise<Consent> {
     const [row] = await this.db.insert(consents).values({
       tenantId: user.tenantId, userId: user.userId, purpose: input.purpose, decision: input.decision,
       documentVersion: input.documentVersion, decidedAt: new Date(),
     }).returning();
-    return { purpose: input.purpose, decision: row!.decision, documentVersion: row!.documentVersion, decidedAt: row!.decidedAt.toISOString() };
+    return toConsent(row!)!;
+  }
+
+  /** Última decisão por finalidade (desempate por created_at/id para decisões no mesmo instante). */
+  async consentState(user: AuthUser): Promise<ConsentState> {
+    const rows = await this.db.selectDistinctOn([consents.purpose]).from(consents)
+      .where(and(eq(consents.tenantId, user.tenantId), eq(consents.userId, user.userId)))
+      .orderBy(asc(consents.purpose), desc(consents.decidedAt), desc(consents.createdAt), desc(sql`${consents.id}`));
+    return rows.map(toConsent).filter((c): c is Consent => c !== null);
   }
 }

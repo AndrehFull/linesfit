@@ -18,6 +18,7 @@ import { Icon } from '@/components/ui/Icon';
 export function PerfilScreen() {
   const me = useApi('me', (api) => api.me());
   const profile = useApi('profile', (api) => api.getProfile());
+  const consents = useApi('consents', (api) => api.listConsents());
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -42,8 +43,11 @@ export function PerfilScreen() {
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   }, { onSuccess: () => toast.show('Exportação baixada', 'success') });
   const consent = useMutation((api, decision: 'granted' | 'revoked') => api.consent({ purpose: 'ai_analysis', decision, documentVersion: '1.0' }), {
-    onSuccess: () => toast.show('Preferência de IA salva', 'success'),
+    invalidate: ['consents'],
+    onSuccess: (c) => toast.show(c.decision === 'granted' ? 'Análise por IA permitida' : 'Análise por IA revogada', 'success'),
   });
+  const aiConsent = consents.data?.find((c) => c.purpose === 'ai_analysis') ?? null;
+  const aiGranted = aiConsent?.decision === 'granted';
 
   const iv = profile.data?.interview ?? null;
   const initials = (me.data?.displayName ?? me.data?.email ?? '?').trim().slice(0, 2).toUpperCase();
@@ -109,13 +113,22 @@ export function PerfilScreen() {
                 <div className="grow">
                   <p className="small">Análise por IA</p>
                   <p className="tiny faint">Permite que o coach use seus registros para sugerir ajustes.</p>
+                  {aiConsent ? <p className="tiny faint mono">desde {formatShortDate(aiConsent.decidedAt)}</p> : null}
                 </div>
               </div>
+              {consents.data ? (
+                <span className={`pill ${aiGranted ? 'pill--on_track' : 'pill--attention'}`}>{aiGranted ? 'permitida' : aiConsent ? 'revogada' : 'não decidida'}</span>
+              ) : null}
             </div>
-            <div className="row">
-              <Button variant="secondary" size="sm" className="grow" onClick={() => consent.run('granted').catch(() => {})} loading={consent.pending}>Permitir</Button>
-              <Button variant="ghost" size="sm" className="grow" onClick={() => consent.run('revoked').catch(() => {})}>Revogar</Button>
-            </div>
+            {consents.error && !consents.data ? <ErrorState error={consents.error} onRetry={() => void consents.reload()} /> : !consents.data ? <Skeleton height={36} /> : (
+              <div className="row">
+                {aiGranted ? (
+                  <Button variant="ghost" size="sm" className="grow" onClick={() => consent.run('revoked').catch((e) => toast.show(friendlyError(e), 'error'))} loading={consent.pending}>Revogar</Button>
+                ) : (
+                  <Button variant="secondary" size="sm" className="grow" onClick={() => consent.run('granted').catch((e) => toast.show(friendlyError(e), 'error'))} loading={consent.pending}>Permitir</Button>
+                )}
+              </div>
+            )}
             <hr className="divider" />
             <Button variant="secondary" icon="download" block loading={exp.pending} onClick={() => exp.run().catch((e) => toast.show(friendlyError(e), 'error'))}>Exportar meus dados (JSON)</Button>
             <Button variant="secondary" icon="logout" block loading={logout.pending} onClick={() => logout.run().catch((e) => toast.show(friendlyError(e), 'error'))}>Sair</Button>

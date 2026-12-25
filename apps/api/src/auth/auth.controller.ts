@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
 import { updateMeRequestSchema, type UpdateMeRequest } from './schemas.js';
-import { loginRequestSchema, registerRequestSchema, type LoginRequest, type Me, type RegisterRequest } from '@linesfit/contracts';
+import { loginRequestSchema, meSchema, registerRequestSchema, type LoginRequest, type Me, type RegisterRequest } from '@linesfit/contracts';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../common/types.js';
 import { zodPipe } from '../common/zod-validation.pipe.js';
@@ -22,7 +22,7 @@ export class AuthController {
     const user = await this.auth.register(body);
     const session = await this.sessions.create(user, req.header('user-agent'));
     this.sessions.setCookie(res, session.token, session.expiresAt);
-    return user.me;
+    return meSchema.parse(user.me);
   }
 
   @Public()
@@ -36,7 +36,7 @@ export class AuthController {
     const user = await this.auth.login(body, req.ip ?? 'unknown');
     const session = await this.sessions.create(user, req.header('user-agent'));
     this.sessions.setCookie(res, session.token, session.expiresAt);
-    return user.me;
+    return meSchema.parse(user.me);
   }
 
   /** Público para sempre conseguir limpar o cookie, mesmo com sessão expirada. */
@@ -50,13 +50,13 @@ export class AuthController {
   }
 
   @Get('me')
-  me(@CurrentUser() user: AuthUser): Promise<Me> {
-    return this.auth.me(user);
+  async me(@CurrentUser() user: AuthUser): Promise<Me> {
+    return meSchema.parse(await this.auth.me(user));
   }
 
-  /** Extra (ainda fora de contracts): atualiza displayName e/ou timezone (IANA). */
+  /** Atualiza displayName e/ou timezone (IANA). */
   @Patch('me')
-  updateMe(@CurrentUser() user: AuthUser, @Body(zodPipe(updateMeRequestSchema)) body: UpdateMeRequest): Promise<Me> {
-    return this.auth.updateMe(user, body);
+  async updateMe(@CurrentUser() user: AuthUser, @Body(zodPipe(updateMeRequestSchema)) body: UpdateMeRequest): Promise<Me> {
+    return meSchema.parse(await this.auth.updateMe(user, body));
   }
 }

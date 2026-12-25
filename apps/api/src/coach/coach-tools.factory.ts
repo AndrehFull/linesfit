@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, coachNotes, coachProposals, eq, safetyFlags, type Database } from '@linesfit/database';
+import { and, coachNotes, coachProposals, count, eq, safetyFlags, sql, type Database } from '@linesfit/database';
 import { estimateOneRepMax } from '@linesfit/engine';
 import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
@@ -18,6 +18,9 @@ export function stableStringify(value: unknown): string {
   }
   return JSON.stringify(value);
 }
+
+/** teto de notas de memória por usuário (o usuário pode apagar notas no app) */
+export const MAX_NOTES_PER_USER = 200;
 
 const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(estimateOneRepMax(loadKg, reps) * 10) / 10);
 
@@ -60,24 +63,28 @@ export class CoachToolsFactory {
         throw new Error('getMetrics indisponível neste contexto');
       }),
       saveMemoryNote: async (note) => {
+        const [total] = await db.select({ n: count() }).from(coachNotes).where(owned(coachNotes, user));
+        if (Number(total?.n ?? 0) >= MAX_NOTES_PER_USER) throw new Error('memória cheia; não salve novas notas');
         const [row] = await db.insert(coachNotes).values({
           tenantId: user.tenantId, userId: user.userId, category: note.category, content: note.content.slice(0, 1000),
         }).returning({ id: coachNotes.id });
         return { id: row!.id };
       },
-      createProposal: async (p) => {
+      createProposal: async (p) => db.transaction(async (tx) => {
+        // Lock por usuário: dedupe + insert atômicos mesmo com execuções concorrentes (inclusive em outra instância).
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`proposal:${user.userId}`}))`);
         // Evita duplicar proposta pendente idêntica (ex.: alerta e revisão semanal na mesma semana)
-        const pending = await db.select({ id: coachProposals.id, payload: coachProposals.payload }).from(coachProposals)
+        const pending = await tx.select({ id: coachProposals.id, payload: coachProposals.payload }).from(coachProposals)
           .where(and(owned(coachProposals, user), eq(coachProposals.status, 'pending')));
         const key = stableStringify(p.payload);
         const dup = pending.find((x) => stableStringify(x.payload) === key);
         if (dup) return { id: dup.id };
-        const [row] = await db.insert(coachProposals).values({
+        const [row] = await tx.insert(coachProposals).values({
           tenantId: user.tenantId, userId: user.userId, kind: p.kind, title: p.title, rationale: p.rationale,
           evidence: p.evidence, payload: p.payload, aiRunId: opts.aiRunId ?? null,
         }).returning({ id: coachProposals.id });
         return { id: row!.id };
-      },
+      }),
       flagSafety: async ({ rule, severity, context }) => {
         // contexto curto: evita virar segunda cópia de conteúdo sensível
         await db.insert(safetyFlags).values({

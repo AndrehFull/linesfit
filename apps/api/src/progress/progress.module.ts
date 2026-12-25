@@ -19,9 +19,12 @@ export class ProgressService {
     if (input.weightKg === undefined && Object.keys(input.measurements).length === 0 && !input.notes) {
       throw new BadRequestException('Informe peso, alguma medida ou uma observação.');
     }
+    const recordedAt = input.recordedAt ? new Date(input.recordedAt) : new Date();
+    // pesagem no futuro distorceria tendência/EMA e TDEE adaptativo (mesma regra das refeições)
+    if (recordedAt.getTime() > Date.now() + 5 * 60 * 1000) throw new BadRequestException('A medição não pode estar no futuro.');
     const [row] = await this.db.insert(progressEntries).values({
       tenantId: user.tenantId, userId: user.userId,
-      recordedAt: input.recordedAt ? new Date(input.recordedAt) : new Date(),
+      recordedAt,
       weightKg: input.weightKg ?? null, measurements: input.measurements, notes: input.notes || null,
     }).returning();
     return toProgressEntry(row!);

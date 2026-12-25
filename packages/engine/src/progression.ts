@@ -46,21 +46,55 @@ function workingSets(sets: WorkoutSet[]): { load: number; sets: WorkoutSet[] } {
   return { load, sets: sets.filter((s) => (s.loadKg ?? 0) === load) };
 }
 
-export function suggestLoads(planExercises: PlanExercise[], workouts: Workout[]): LoadSuggestion[] {
-  return planExercises.map((pe) => suggestForExercise(pe, workouts));
+/** days without the exercise after which loads are reduced (detraining) and by how much */
+export const DETRAINING_STEPS: ReadonlyArray<{ days: number; factor: number }> = [
+  { days: 56, factor: 0.7 },
+  { days: 28, factor: 0.8 },
+  { days: 14, factor: 0.9 },
+];
+
+/**
+ * Double progression per exercise. `now` (default: current time) is used only to detect long breaks:
+ * ≥ 14 days without the exercise → restart ~10% lighter (≥ 28 d: −20%; ≥ 56 d: −30%).
+ */
+export function suggestLoads(planExercises: PlanExercise[], workouts: Workout[], now: Date = new Date()): LoadSuggestion[] {
+  return planExercises.map((pe) => suggestForExercise(pe, workouts, now));
 }
 
-function suggestForExercise(pe: PlanExercise, workouts: Workout[]): LoadSuggestion {
+/** reps expected at a new load, keeping the same estimated max (Epley) and ~2 reps in reserve */
+function repsAtNewLoad(oldLoad: number, oldReps: number, newLoad: number, pe: PlanExercise): number {
+  const e1rm = oldLoad * (1 + (oldReps + 2) / 30);
+  const reps = Math.floor(30 * (e1rm / newLoad - 1)) - 2;
+  return Math.max(pe.repMin, Math.min(pe.repMax - 1, reps));
+}
+
+function suggestForExercise(pe: PlanExercise, workouts: Workout[], now: Date): LoadSuggestion {
   const sessions = exerciseSessions(pe.exerciseId, workouts);
   const last = sessions[sessions.length - 1];
   if (!last) {
-    return { exerciseId: pe.exerciseId, loadKg: null, repTarget: pe.repMin, reason: 'Sem histórico: registre a primeira sessão com uma carga confortável (RPE ~7).', lastPerformance: null };
+    return { exerciseId: pe.exerciseId, loadKg: null, repTarget: pe.repMin, reason: `Primeira vez: escolha uma carga que permita ${pe.repMin}–${pe.repMax} reps sobrando 2–3 no tanque (RPE ~7). A partir dela eu ajusto.`, lastPerformance: null };
   }
   const lastPerformance = formatPerformance(last.sets);
   const exercise = findExercise(pe.exerciseId);
   const step = exercise ? (exercise.loadStepKg > 0 ? exercise.loadStepKg : exercise.kind === 'compound' ? 2.5 : 1) : 2.5;
   const work = workingSets(last.sets);
   const reps = work.sets.map((s) => s.repetitions ?? 0);
+
+  const gapDays = Math.floor((now.getTime() - new Date(last.date).getTime()) / 86_400_000);
+  const detraining = DETRAINING_STEPS.find((d) => gapDays >= d.days);
+  if (detraining) {
+    const pctOff = Math.round((1 - detraining.factor) * 100);
+    if (work.load <= 0) {
+      const target = Math.max(1, Math.round(Math.min(...reps) * detraining.factor));
+      return { exerciseId: pe.exerciseId, loadKg: null, repTarget: target, reason: `${gapDays} dias sem este exercício: recomece com ~${pctOff}% menos reps e suba nas próximas sessões.`, lastPerformance };
+    }
+    const reduced = Math.max(step, roundToStep(work.load * detraining.factor, step));
+    return {
+      exerciseId: pe.exerciseId, loadKg: reduced, repTarget: Math.min(pe.repMax, pe.repMin + 2),
+      reason: `${gapDays} dias sem este exercício: recomece ~${pctOff}% mais leve (${fmt(reduced, 2)} kg em vez de ${fmt(work.load, 2)} kg), parando 2–3 reps antes da falha. Em 2–3 sessões você volta ao nível anterior.`,
+      lastPerformance,
+    };
+  }
   const hitTop = work.sets.length >= Math.min(pe.sets, last.sets.length) && reps.every((r) => r >= pe.repMax);
   const easyEnough = work.sets.every((s) => s.rpe === null || s.rpe <= 8);
 
@@ -70,30 +104,33 @@ function suggestForExercise(pe: PlanExercise, workouts: Workout[]): LoadSuggesti
       return { exerciseId: pe.exerciseId, loadKg: null, repTarget: pe.repMax, reason: 'Topo da faixa atingido no peso corporal: adicione carga (mochila/colete) ou use uma variação mais difícil.', lastPerformance };
     }
     const target = Math.min(pe.repMax, Math.max(pe.repMin, Math.min(...reps) + 1));
-    return { exerciseId: pe.exerciseId, loadKg: null, repTarget: target, reason: 'Peso corporal: tente +1 repetição por série até o topo da faixa.', lastPerformance };
+    return { exerciseId: pe.exerciseId, loadKg: null, repTarget: target, reason: `Peso corporal: busque ${target} reps por série (+1 por sessão até ${pe.repMax}).`, lastPerformance };
   }
 
   if (hitTop && easyEnough) {
+    const next = work.load + step;
+    const repTarget = repsAtNewLoad(work.load, Math.min(...reps), next, pe);
     return {
-      exerciseId: pe.exerciseId, loadKg: work.load + step, repTarget: pe.repMin,
-      reason: `Topo da faixa (${pe.repMax} reps) em todas as séries com RPE ≤ 8: +${fmt(step, 2)} kg.`, lastPerformance,
+      exerciseId: pe.exerciseId, loadKg: next, repTarget,
+      reason: `Você fez ${pe.repMax} reps em todas as séries com folga: suba para ${fmt(next, 2)} kg (+${fmt(step, 2)}) e busque ${repTarget}+ reps.`, lastPerformance,
     };
   }
 
   const failedMin = (s: ExerciseSession): boolean => workingSets(s.sets).sets.some((x) => (x.repetitions ?? 0) < pe.repMin);
   const prev = sessions[sessions.length - 2];
   if (prev && failedMin(last) && failedMin(prev)) {
-    const reduced = roundToStep(work.load * 0.95, step);
+    let reduced = roundToStep(work.load * 0.95, step);
+    if (reduced >= work.load) reduced = Math.max(0, work.load - (step > 0 ? Math.min(step, 2.5) : 0.5)); // rounding must not cancel the cut
     return {
       exerciseId: pe.exerciseId, loadKg: reduced, repTarget: pe.repMin,
-      reason: `Abaixo de ${pe.repMin} reps em 2 sessões seguidas: reduza ~5% e reconstrua.`, lastPerformance,
+      reason: `Ficou abaixo de ${pe.repMin} reps em 2 sessões seguidas com ${fmt(work.load, 2)} kg: baixe para ${fmt(reduced, 2)} kg e reconstrua até o topo da faixa.`, lastPerformance,
     };
   }
 
   const target = Math.min(pe.repMax, Math.max(pe.repMin, Math.min(...reps) + 1));
   const reason = hitTop && !easyEnough
-    ? 'Topo da faixa atingido, mas com RPE alto: mantenha a carga até ficar mais confortável.'
-    : `Mantenha a carga e busque ${target} reps em todas as séries.`;
+    ? `Topo da faixa com ${fmt(work.load, 2)} kg, mas no limite (RPE > 8): repita a carga até sair com folga.`
+    : `Repita ${fmt(work.load, 2)} kg e busque ${target} reps em todas as séries (faixa ${pe.repMin}–${pe.repMax}).`;
   return { exerciseId: pe.exerciseId, loadKg: work.load, repTarget: target, reason, lastPerformance };
 }
 

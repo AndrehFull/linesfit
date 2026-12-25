@@ -7,6 +7,7 @@ import { PlansService } from '../plans/plans.service.js';
 import { and, consents, desc, eq, mealItems, meals, type Database } from '@linesfit/database';
 import { CoachEventsService } from '../coach/coach-events.service.js';
 import { localDate } from '../common/time.js';
+import { validateImageBase64 } from '../common/image.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { toMeal } from '../domain/mappers.js';
@@ -79,6 +80,8 @@ export class NutritionService {
     if (consent?.decision !== 'granted') {
       throw new ForbiddenException('Autorize a análise por IA (consentimento ai_analysis) para analisar fotos.');
     }
+    const invalid = validateImageBase64(input.imageBase64, input.mimeType);
+    if (invalid) throw new BadRequestException(invalid);
     const llm = this.llm.vision();
     const { analysis, usage, latencyMs } = await analyzeMealPhoto({ llm, imageBase64: input.imageBase64, mimeType: input.mimeType, hint: input.hint });
     await this.aiUsage.log(user, {

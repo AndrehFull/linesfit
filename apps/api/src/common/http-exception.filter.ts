@@ -1,6 +1,7 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import type { ApiError } from '@linesfit/contracts';
 import type { Request, Response } from 'express';
+import { safeErrorMessage, safeStack } from './safe-error.js';
 
 const DEFAULT_MESSAGES: Partial<Record<number, string>> = {
   400: 'Requisição inválida.',
@@ -53,9 +54,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     if (status >= 500) {
-      const err = exception instanceof Error ? exception : new Error(String(exception));
-      // Apenas mensagem/stack técnica; nunca o corpo da requisição.
-      this.logger.error(`[${req.requestId ?? '-'}] ${req.method} ${req.path} → ${status}: ${err.message}`, err.stack);
+      // Apenas mensagem/stack técnica; nunca o corpo da requisição nem parâmetros de SQL (conteúdo do usuário).
+      this.logger.error(`[${req.requestId ?? '-'}] ${req.method} ${req.path} → ${status}: ${safeErrorMessage(exception)}`, safeStack(exception));
       if (!(exception instanceof HttpException)) message = undefined;
     }
 

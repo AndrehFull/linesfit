@@ -3,6 +3,7 @@ import type { CheckIn, Meal, Workout } from '@linesfit/contracts';
 import type { AuthUser } from '../common/types.js';
 import { AlertsService } from './alerts.service.js';
 import { CoachService } from './coach.service.js';
+import { safeErrorMessage } from '../common/safe-error.js';
 
 /**
  * Ganchos de eventos de domínio que disparam o coach (check_in, post_workout, meal_logged).
@@ -50,7 +51,7 @@ export class CoachEventsService implements BeforeApplicationShutdown {
       try {
         await fn();
       } catch (error) {
-        this.logger.error(`coach (${label}) falhou: ${(error as Error).message}`);
+        this.logger.error(`coach (${label}) falhou: ${safeErrorMessage(error)}`);
       }
     })();
     this.pending.add(task);

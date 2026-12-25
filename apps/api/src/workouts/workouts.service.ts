@@ -124,9 +124,12 @@ export class WorkoutsService {
     if (!row) throw workoutNotFound();
     if (row.status === 'completed') throw new ConflictException('Este treino já foi concluído.');
     const now = new Date();
-    await this.db.update(workouts)
+    // Condicional ao status: dois "concluir" simultâneos não podem ambos passar (duplicaria o coach post_workout).
+    const updated = await this.db.update(workouts)
       .set({ status: 'completed', completedAt: now, perceivedEffort: input.perceivedEffort, notes: input.notes || null, updatedAt: now })
-      .where(and(owned(workouts, user), eq(workouts.id, row.id)));
+      .where(and(owned(workouts, user), eq(workouts.id, row.id), eq(workouts.status, 'in_progress')))
+      .returning({ id: workouts.id });
+    if (updated.length === 0) throw new ConflictException('Este treino já foi concluído.');
     const workout = (await loadWorkout(this.db, user, row.id))!;
     this.events.onWorkoutCompleted(user, workout);
     return workout;

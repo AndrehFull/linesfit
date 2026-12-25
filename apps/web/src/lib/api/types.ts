@@ -1,9 +1,10 @@
 import type {
   BodyInsights, CheckIn, CheckInRequest, CoachMessage, CoachNote, CoachProposal, CompleteWorkoutRequest,
-  ConsentRequest, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
+  Consent, ConsentRequest, ConsentState, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
   InterviewInput, LoginRequest, LogSetRequest, Me, Meal, MealAnalysis, AnalyzeMealRequest, NutritionDay,
   NutritionTargets, Profile, ProgressEntry, ProgressEntryRequest, RegisterRequest, SendCoachMessageResponse,
   StartWorkoutRequest, StatusSignal, Today, TrainingPlan, Workout, WorkoutSet, WorkoutSummary,
+  MarkReadResponse, UpdateMeRequest,
 } from '@linesfit/contracts';
 import type { API_ROUTES } from '@linesfit/contracts';
 
@@ -21,7 +22,9 @@ export interface LinesFitApi {
   me(): Promise<Me>;
   getProfile(): Promise<Profile>;
   putProfile(body: InterviewInput): Promise<Profile>;
-  consent(body: ConsentRequest): Promise<void>;
+  consent(body: ConsentRequest): Promise<Consent>;
+  /** Última decisão por finalidade (finalidades nunca decididas ficam de fora). */
+  listConsents(): Promise<ConsentState>;
   generatePlan(): Promise<TrainingPlan>;
   activePlan(): Promise<TrainingPlan | null>;
   listPlans(): Promise<TrainingPlan[]>;
@@ -47,7 +50,7 @@ export interface LinesFitApi {
   body(): Promise<BodyInsights>;
   coachMessages(params?: { limit?: number; before?: string }): Promise<CoachMessage[]>;
   sendCoach(text: string): Promise<SendCoachMessageResponse>;
-  markRead(ids?: string[]): Promise<void>;
+  markRead(ids?: string[]): Promise<MarkReadResponse>;
   proposals(status?: ProposalStatusFilter): Promise<CoachProposal[]>;
   acceptProposal(id: string): Promise<DecideProposalResponse>;
   rejectProposal(id: string): Promise<DecideProposalResponse>;
@@ -56,11 +59,10 @@ export interface LinesFitApi {
   weeklyReview(): Promise<SendCoachMessageResponse>;
   export(): Promise<ExportBundle>;
   deleteAccount(): Promise<void>;
-  /** Extra (ainda fora de API_ROUTES): PATCH /v1/auth/me */
   updateMe(body: UpdateMeRequest): Promise<Me>;
 }
 
-export interface UpdateMeRequest { displayName?: string; timezone?: string }
+export type { UpdateMeRequest };
 
 /** Garante em tempo de compilação que a interface cobre exatamente as rotas do contrato. */
 export type RouteName = keyof typeof API_ROUTES;

@@ -1,7 +1,9 @@
 import { Body, ConflictException, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
-  coachProposalSchema, decideProposalResponseSchema, isoDateTime, sendCoachMessageRequestSchema, sendCoachMessageResponseSchema, uuidSchema,
-  type CoachMessage, type CoachNote, type CoachProposal, type DecideProposalResponse, type SendCoachMessageRequest, type SendCoachMessageResponse,
+  coachMessageSchema, coachNoteSchema, coachProposalSchema, decideProposalResponseSchema, isoDateTime, markReadRequestSchema, markReadResponseSchema,
+  sendCoachMessageRequestSchema, sendCoachMessageResponseSchema, uuidSchema,
+  type CoachMessage, type CoachNote, type CoachProposal, type DecideProposalResponse, type MarkReadRequest, type MarkReadResponse,
+  type SendCoachMessageRequest, type SendCoachMessageResponse,
 } from '@linesfit/contracts';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
@@ -14,7 +16,6 @@ const messagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.union([isoDateTime, uuidSchema]).optional(),
 });
-const markReadSchema = z.object({ ids: z.array(uuidSchema).max(500).optional() });
 const proposalsQuerySchema = z.object({ status: coachProposalSchema.shape.status.optional() });
 
 @Controller('coach')
@@ -22,8 +23,8 @@ export class CoachController {
   constructor(private readonly coach: CoachService) {}
 
   @Get('messages')
-  messages(@CurrentUser() user: AuthUser, @Query(zodPipe(messagesQuerySchema)) q: z.infer<typeof messagesQuerySchema>): Promise<CoachMessage[]> {
-    return this.coach.listMessages(user, q);
+  async messages(@CurrentUser() user: AuthUser, @Query(zodPipe(messagesQuerySchema)) q: z.infer<typeof messagesQuerySchema>): Promise<CoachMessage[]> {
+    return coachMessageSchema.array().parse(await this.coach.listMessages(user, q));
   }
 
   /** Mensagem do usuário → coach (triagem de segurança, LLM ou offline). 201 com SendCoachMessageResponse. */
@@ -36,13 +37,13 @@ export class CoachController {
   /** Corpo opcional `{ ids?: uuid[] }`; sem ids marca todas as não lidas. */
   @Post('messages/read')
   @HttpCode(200)
-  markRead(@CurrentUser() user: AuthUser, @Body(zodPipe(markReadSchema)) body: z.infer<typeof markReadSchema>): Promise<{ updated: number }> {
-    return this.coach.markRead(user, body.ids);
+  async markRead(@CurrentUser() user: AuthUser, @Body(zodPipe(markReadRequestSchema)) body: MarkReadRequest): Promise<MarkReadResponse> {
+    return markReadResponseSchema.parse(await this.coach.markRead(user, body.ids));
   }
 
   @Get('proposals')
-  proposals(@CurrentUser() user: AuthUser, @Query(zodPipe(proposalsQuerySchema)) q: z.infer<typeof proposalsQuerySchema>): Promise<CoachProposal[]> {
-    return this.coach.listProposals(user, q.status);
+  async proposals(@CurrentUser() user: AuthUser, @Query(zodPipe(proposalsQuerySchema)) q: z.infer<typeof proposalsQuerySchema>): Promise<CoachProposal[]> {
+    return coachProposalSchema.array().parse(await this.coach.listProposals(user, q.status));
   }
 
   /** Aplica a proposta (nova versão do plano ou novas metas). 200 com DecideProposalResponse. */
@@ -54,13 +55,13 @@ export class CoachController {
 
   @Post('proposals/:id/reject')
   @HttpCode(200)
-  reject(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<DecideProposalResponse> {
-    return this.coach.rejectProposal(user, id);
+  async reject(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<DecideProposalResponse> {
+    return decideProposalResponseSchema.parse(await this.coach.rejectProposal(user, id));
   }
 
   @Get('notes')
-  notes(@CurrentUser() user: AuthUser): Promise<CoachNote[]> {
-    return this.coach.listNotes(user);
+  async notes(@CurrentUser() user: AuthUser): Promise<CoachNote[]> {
+    return coachNoteSchema.array().parse(await this.coach.listNotes(user));
   }
 
   @Delete('notes/:id')

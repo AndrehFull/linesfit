@@ -4,7 +4,17 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
-  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
-  "dependencies": { "@linesfit/contracts": "*", "zod": "4.4.3" },
-  "devDependencies": { "typescript": "5.9.3", "vitest": "^5.1.2" }
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "eval:llm": "tsx scripts/eval-llm.ts"
+  },
+  "dependencies": {
+    "@linesfit/contracts": "*",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "^5.1.2"
+  }
 }

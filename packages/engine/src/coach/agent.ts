@@ -6,6 +6,8 @@ import { runOffline } from './offline.js';
 
 const DEFAULT_MAX_STEPS = 6;
 const MAX_HISTORY = 10;
+/** chamadas de ferramenta atendidas por passo; o excedente recebe erro (controle de custo/abuso) */
+export const MAX_TOOL_CALLS_PER_STEP = 8;
 
 function addUsage(a: LlmUsage | null, b: LlmUsage): LlmUsage {
   if (!a) return { ...b };
@@ -100,8 +102,10 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
       const calls = res.message.toolCalls ?? [];
       if (calls.length > 0 && !lastStep) {
         messages.push({ role: 'assistant', content: res.message.content ?? null, toolCalls: calls });
-        for (const call of calls) {
-          const content = await executeTool(call.name, call.arguments, tools, context, state);
+        for (const [idx, call] of calls.entries()) {
+          const content = idx < MAX_TOOL_CALLS_PER_STEP
+            ? await executeTool(call.name, call.arguments, tools, context, state)
+            : JSON.stringify({ ok: false, error: `máximo de ${MAX_TOOL_CALLS_PER_STEP} ferramentas por passo; chamada ignorada` });
           messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
         }
         continue;

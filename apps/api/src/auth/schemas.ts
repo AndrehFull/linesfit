@@ -1,14 +1,15 @@
 /**
- * Schemas locais da API ainda não promovidos para @linesfit/contracts (ver NOTES.md).
+ * Refinamentos da API sobre schemas de @linesfit/contracts.
  */
-import { z } from 'zod';
+import { updateMeRequestSchema as baseUpdateMeRequestSchema, type UpdateMeRequest } from '@linesfit/contracts';
 import { isValidTimezone } from '../common/time.js';
 
-export const updateMeRequestSchema = z.object({
-  displayName: z.string().trim().min(1).max(80).optional(),
-  timezone: z.string().trim().min(1).max(64)
-    .refine(isValidTimezone, { message: 'Fuso horário IANA inválido (ex.: America/Sao_Paulo).' })
-    .transform((tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone)
-    .optional(),
-}).refine((v) => v.displayName !== undefined || v.timezone !== undefined, { message: 'Informe displayName e/ou timezone.' });
-export type UpdateMeRequest = z.infer<typeof updateMeRequestSchema>;
+/** Contrato + fuso IANA validado com Intl e normalizado (america/recife → America/Recife). */
+export const updateMeRequestSchema = baseUpdateMeRequestSchema
+  .refine((v) => v.timezone === undefined || isValidTimezone(v.timezone), {
+    message: 'Fuso horário IANA inválido (ex.: America/Sao_Paulo).', path: ['timezone'],
+  })
+  .transform((v): UpdateMeRequest => (v.timezone === undefined
+    ? v
+    : { ...v, timezone: new Intl.DateTimeFormat('en-US', { timeZone: v.timezone }).resolvedOptions().timeZone }));
+export type { UpdateMeRequest };

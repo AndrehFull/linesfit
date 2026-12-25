@@ -52,7 +52,7 @@ export function LoginScreen() {
 
 export function RegisterScreen() {
   const router = useRouter();
-  const [form, setForm] = useState({ displayName: '', email: '', password: '', terms: false, ai: true });
+  const [form, setForm] = useState({ displayName: '', email: '', password: '', terms: false, ai: false }); // doc 06: nenhum opt-in vem marcado
   const [touched, setTouched] = useState(false);
   const register = useMutation(async (api, f: typeof form) => {
     const me = await api.register({ email: f.email.trim(), password: f.password, displayName: f.displayName.trim(), acceptedTerms: true });

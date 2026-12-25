@@ -226,7 +226,8 @@ describe('onda 2: plano, hoje, treino, coach, alertas', () => {
   });
 
   it('meals/analyze exige consentimento; sem chave → unavailable e uso logado', async () => {
-    const body = { imageBase64: 'A'.repeat(200), mimeType: 'image/jpeg', hint: 'arroz e feijão' };
+    // '/9j/' = FF D8 FF (assinatura JPEG)
+    const body = { imageBase64: `/9j/${'A'.repeat(196)}`, mimeType: 'image/jpeg', hint: 'arroz e feijão' };
     expect((await agent.post('/v1/meals/analyze').send(body)).status).toBe(403);
     await agent.post('/v1/consents').send({ purpose: 'ai_analysis', decision: 'granted' });
     const res = await agent.post('/v1/meals/analyze').send(body);

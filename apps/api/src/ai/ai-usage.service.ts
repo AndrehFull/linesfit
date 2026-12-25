@@ -3,6 +3,7 @@ import { aiUsageLog, type Database } from '@linesfit/database';
 import type { LlmUsage } from '@linesfit/engine';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
+import { safeErrorMessage } from '../common/safe-error.js';
 
 export interface AiUsageEntry {
   task: string;
@@ -32,7 +33,7 @@ export class AiUsageService {
       }).returning({ id: aiUsageLog.id });
       return row?.id ?? null;
     } catch (error) {
-      this.logger.error(`falha ao registrar uso de IA (${entry.task}): ${(error as Error).message}`);
+      this.logger.error(`falha ao registrar uso de IA (${entry.task}): ${safeErrorMessage(error)}`);
       return null;
     }
   }

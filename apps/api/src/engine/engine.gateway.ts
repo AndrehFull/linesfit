@@ -18,8 +18,8 @@ export class EngineGateway {
     return findExercise(id);
   }
 
-  suggestLoads(planned: PlanExercise[], history: Workout[]): LoadSuggestion[] {
-    return suggestLoads(planned, history);
+  suggestLoads(planned: PlanExercise[], history: Workout[], now = new Date()): LoadSuggestion[] {
+    return suggestLoads(planned, history, now);
   }
 
   searchFoods(query: string, limit = 20): Food[] {

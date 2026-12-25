@@ -132,11 +132,47 @@ describe('detectAlerts', () => {
 
   it('esforço alto: queda de e1RM > 5%', () => {
     const ws = [
+      workout(daysAgo(26), { 'barbell-back-squat': [{ load: 100, reps: 8 }] }),
+      workout(daysAgo(18), { 'barbell-back-squat': [{ load: 100, reps: 8 }] }),
+      workout(daysAgo(9), { 'barbell-back-squat': [{ load: 92.5, reps: 8 }] }),
+      workout(daysAgo(5), { 'barbell-back-squat': [{ load: 90, reps: 8 }] }),
+    ];
+    expect(kinds(history({ activePlan: plan(benchPlan, 40), workouts: ws }))).toContain('high_effort');
+  });
+
+  it('esforço alto: uma única sessão fraca não basta (ruído)', () => {
+    const ws = [
       workout(daysAgo(30), { 'barbell-back-squat': [{ load: 100, reps: 8 }] }),
       workout(daysAgo(20), { 'barbell-back-squat': [{ load: 100, reps: 8 }] }),
       workout(daysAgo(5), { 'barbell-back-squat': [{ load: 90, reps: 8 }] }),
     ];
-    expect(kinds(history({ activePlan: plan(benchPlan, 40), workouts: ws }))).toContain('high_effort');
+    expect(kinds(history({ activePlan: plan(benchPlan, 40), workouts: ws }))).not.toContain('high_effort');
+  });
+
+  it('volta de pausa: sem high_effort nem low_adherence (só missed_workouts)', () => {
+    const before = [40, 37, 35, 33, 30, 28, 26, 23, 21, 19, 16].map((d) => workout(daysAgo(d), { 'barbell-back-squat': [{ load: 100, reps: 8 }] }));
+    const k = kinds(history({ activePlan: plan(benchPlan, 42), workouts: before }));
+    expect(k).toContain('missed_workouts');
+    expect(k).not.toContain('low_adherence');
+    expect(k).not.toContain('high_effort');
+  });
+
+  it('estagnação: exercício 2x/semana também é detectado (janela por dias, não por 3 sessões)', () => {
+    const ws = [27, 24, 20, 17, 13, 10, 6, 3].map((d, i) => workout(daysAgo(d), { 'barbell-bench-press': [{ load: 60, reps: i === 2 ? 10 : 9 }, { load: 60, reps: 8 }] }));
+    const st = detectAlerts(history({ activePlan: plan(benchPlan, 30), workouts: ws })).find((a) => a.kind === 'stagnation');
+    expect(st?.exerciseId).toBe('barbell-bench-press');
+    expect(st!.message).toMatch(/60 kg × 10, 8/);
+  });
+
+  it('sem estagnação quando as séries de trás evoluem no topo da faixa (best set limitado pela faixa)', () => {
+    const reps = [[10, 8, 7], [10, 8, 8], [10, 9, 8], [10, 9, 9], [10, 10, 9]];
+    const ws = [28, 21, 14, 7, 0].map((d, i) => workout(daysAgo(d), { 'barbell-bench-press': reps[i]!.map((r) => ({ load: 60, reps: r })) }));
+    expect(kinds(history({ activePlan: plan(benchPlan, 30), workouts: ws }))).not.toContain('stagnation');
+  });
+
+  it('perda de gordura: estagnação de força não gera alerta (manter força é o objetivo no déficit)', () => {
+    const ws = [28, 21, 14, 7, 0].map((d) => workout(daysAgo(d), { 'barbell-bench-press': [{ load: 60, reps: 10 }, { load: 60, reps: 9 }] }));
+    expect(kinds(history({ activePlan: plan(benchPlan, 30), workouts: ws, interview: interview({ goal: 'fat_loss' }) }))).not.toContain('stagnation');
   });
 
   it('dor recorrente: ≥ 2 vezes em 14 dias no mesmo local', () => {
@@ -144,8 +180,10 @@ describe('detectAlerts', () => {
     const alerts = detectAlerts(history({ activePlan: plan(benchPlan, 10), checkIns: cs }));
     const pain = alerts.filter((a) => a.kind === 'recurring_pain');
     expect(pain).toHaveLength(1);
-    expect(pain[0]!.exerciseId).toBe('barbell-bench-press');
-    expect(pain[0]!.message).toMatch(/ombro/);
+    // aponta para o exercício que dá para trocar (puxada → remada poupa o ombro); supino não tem variação sem ombro
+    expect(pain[0]!.exerciseId).toBe('lat-pulldown');
+    expect(pain[0]!.message).toMatch(/Dor no ombro/);
+    expect(pain[0]!.evidence.join(' ')).toMatch(/Supino reto com barra/);
   });
 
   it('fim de bloco: 6 semanas no mesmo plano', () => {

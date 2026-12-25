@@ -33,20 +33,30 @@ describe('modo offline', () => {
     }
   });
 
-  it('alertas viram propostas válidas e aplicáveis, sem duplicatas', async () => {
+  it('fadiga explica a estagnação: high_effort → só deload, sem troca de exercício', async () => {
     const p = plan(content, 45);
     const alerts: Alert[] = [
       alert('stagnation', { exerciseId: 'barbell-bench-press', dedupeKey: 'stagnation:barbell-bench-press:2026-W52' }),
-      alert('stagnation', { exerciseId: 'barbell-bench-press', dedupeKey: 'stagnation:barbell-bench-press:2026-W52' }),
       alert('high_effort'),
+    ];
+    const tools = recordingTools();
+    await runCoachAgent({ context: coachContext({ trigger: 'alert', activePlan: p, alerts }), tools, llm: null });
+    expect(tools.proposals.map((x) => x.kind)).toEqual(['deload']);
+  });
+
+  it('alertas viram propostas válidas e aplicáveis, sem duplicatas', async () => {
+    const p = plan(content, 30);
+    const alerts: Alert[] = [
+      alert('stagnation', { exerciseId: 'barbell-bench-press', dedupeKey: 'stagnation:barbell-bench-press:2026-W52' }),
+      alert('stagnation', { exerciseId: 'barbell-bench-press', dedupeKey: 'stagnation:barbell-bench-press:2026-W52' }),
+      alert('weight_off_target', { evidence: ['Últimas 3 semanas: 80 → 81 kg (+0,6%/sem)'] }),
     ];
     const tools = recordingTools();
     const r = await runCoachAgent({ context: coachContext({ trigger: 'alert', activePlan: p, alerts }), tools, llm: null });
     expect(tools.proposals).toHaveLength(2);
     expect(r.proposalIds).toHaveLength(2);
-    const [swap, deload] = tools.proposals;
-    expect(swap!.kind).toBe('swap_exercise');
-    expect(deload!.kind).toBe('deload');
+    const swap = tools.proposals.find((x) => x.kind === 'swap_exercise');
+    expect(tools.proposals.some((x) => x.kind === 'nutrition_target')).toBe(true);
     for (const prop of tools.proposals) {
       expect(proposalPayloadSchema.safeParse(prop.payload).success).toBe(true);
       expect(prop.evidence.length).toBeGreaterThan(0);
@@ -62,10 +72,26 @@ describe('modo offline', () => {
     expect(r.messages[0]).toMatch(/proposta/);
   });
 
-  it('low_adherence → reduce_days; block_finished → new_block (revisão semanal)', async () => {
+  it('low_adherence → reduce_days (que já gera plano novo, então sem new_block duplicado)', async () => {
     const tools = recordingTools();
     await runCoachAgent({ context: coachContext({ trigger: 'weekly_review', activePlan: plan(content, 45), alerts: [alert('low_adherence'), alert('block_finished')] }), tools, llm: null });
-    expect(tools.proposals.map((p) => p.payload)).toEqual([{ type: 'reduce_days', daysPerWeek: 2 }, { type: 'new_block' }]);
+    expect(tools.proposals.map((p) => p.payload)).toEqual([{ type: 'reduce_days', daysPerWeek: 2 }]);
+  });
+
+  it('block_finished sozinho → new_block', async () => {
+    const tools = recordingTools();
+    await runCoachAgent({ context: coachContext({ trigger: 'weekly_review', activePlan: plan(content, 45), alerts: [alert('block_finished')] }), tools, llm: null });
+    expect(tools.proposals.map((p) => p.payload)).toEqual([{ type: 'new_block' }]);
+  });
+
+  it('reduce_days usa a frequência real (aderência 30% de 4 dias → 2 dias)', async () => {
+    const four: TrainingPlanContent = { ...content, days: [...content.days, { key: 'D', name: 'Inferior 2', focus: ['hamstrings'], exercises: [pe('romanian-deadlift', 3)] }] };
+    const tools = recordingTools();
+    await runCoachAgent({
+      context: coachContext({ trigger: 'alert', activePlan: plan(four, 30), alerts: [alert('low_adherence')], signals: [{ area: 'training', level: 'off_track', headline: '', detail: '', value: 30, unit: '%' }] }),
+      tools, llm: null,
+    });
+    expect(tools.proposals[0]!.payload).toEqual({ type: 'reduce_days', daysPerWeek: 2 });
   });
 
   it('dor recorrente → troca por exercício que não estressa a região', async () => {
@@ -91,7 +117,41 @@ describe('modo offline', () => {
       }),
       tools, llm: null,
     });
-    expect(tools.proposals[0]!.payload).toEqual({ type: 'nutrition_target', energyKcal: TARGETS.energyKcal - 150, proteinGrams: TARGETS.proteinGrams });
+    const p = tools.proposals[0]!.payload as { type: string; energyKcal: number; proteinGrams: number };
+    expect(p.type).toBe('nutrition_target');
+    expect(TARGETS.energyKcal - p.energyKcal).toBeGreaterThanOrEqual(100);
+    expect(TARGETS.energyKcal - p.energyKcal).toBeLessThanOrEqual(300);
+    expect(p.proteinGrams).toBe(TARGETS.proteinGrams);
+  });
+
+  it('peso fora da meta, mas comendo acima da meta → sem mudar a meta, orienta voltar à meta', async () => {
+    const tools = recordingTools();
+    const r = await runCoachAgent({
+      context: coachContext({
+        trigger: 'alert', interview: interview({ goal: 'fat_loss' }), alerts: [alert('weight_off_target')],
+        signals: [
+          { area: 'body', level: 'off_track', headline: '', detail: '', value: 0.5, unit: '%/sem' },
+          { area: 'nutrition', level: 'off_track', headline: '', detail: '', value: 125, unit: '%' },
+        ],
+      }),
+      tools, llm: null,
+    });
+    expect(tools.proposals).toHaveLength(0);
+    expect(r.messages[0]).toMatch(/125% da meta/);
+  });
+
+  it('meta já no piso de segurança → não reduz', async () => {
+    const tools = recordingTools();
+    const iv = interview({ goal: 'fat_loss', sex: 'female', weightKg: 55, heightCm: 160 });
+    await runCoachAgent({
+      context: coachContext({
+        trigger: 'alert', interview: iv, alerts: [alert('weight_off_target')],
+        nutritionToday: { targets: { ...TARGETS, energyKcal: 1250, proteinGrams: 120 }, energyKcal: 0, proteinGrams: 0 },
+        signals: [{ area: 'body', level: 'off_track', headline: '', detail: '', value: 0.1, unit: '%/sem' }],
+      }),
+      tools, llm: null,
+    });
+    expect(tools.proposals).toHaveLength(0);
   });
 
   it('fluxo ponta a ponta: detectAlerts → offline → propostas válidas', async () => {
@@ -109,12 +169,25 @@ describe('modo offline', () => {
     for (const prop of tools.proposals) expect(proposalPayloadSchema.safeParse(prop.payload).success).toBe(true);
   });
 
-  it('dor recorrente sem alternativa segura → sem proposta, mas orienta profissional', async () => {
+  it('dor recorrente no ombro: troca o que tem alternativa (puxada) e orienta carga sem dor no que não tem (supino)', async () => {
     const tools = recordingTools();
     const a = alert('recurring_pain', { exerciseId: 'barbell-bench-press', dedupeKey: 'recurring_pain:shoulder-barbell-bench-press:2026-W52' });
     const r = await runCoachAgent({ context: coachContext({ trigger: 'alert', activePlan: plan(content, 10), alerts: [a] }), tools, llm: null });
-    expect(tools.proposals).toHaveLength(0);
-    expect(r.messages[0]).toMatch(/profissional|fisioterapeuta|médico/);
+    expect(tools.proposals.map((p) => p.payload.type === 'swap_exercise' && p.payload.fromExerciseId)).toEqual(['lat-pulldown']);
+    expect(r.messages[0]).toMatch(/Supino reto com barra não há variação/);
+    expect(r.messages[0]).toMatch(/fisioterapeuta|médico/);
+  });
+
+  it('dor recorrente em exercício presente em 2 dias → troca em todos os dias (dayKey "*")', async () => {
+    const twice: TrainingPlanContent = { ...content, days: [content.days[0]!, { key: 'B', name: 'Superior 2', focus: ['back'], exercises: [pe('barbell-row', 3), pe('lat-pulldown', 3)] }] };
+    const withRow: TrainingPlanContent = { ...twice, days: [{ ...twice.days[0]!, exercises: [pe('barbell-row', 3), pe('seated-cable-row', 3)] }, twice.days[1]!] };
+    const tools = recordingTools();
+    const a = alert('recurring_pain', { exerciseId: 'barbell-row', dedupeKey: 'recurring_pain:lower_back-barbell-row:2026-W52' });
+    await runCoachAgent({ context: coachContext({ trigger: 'alert', activePlan: plan(withRow, 10), alerts: [a] }), tools, llm: null });
+    const prop = tools.proposals[0]!;
+    expect(prop.payload).toMatchObject({ type: 'swap_exercise', dayKey: '*', fromExerciseId: 'barbell-row' });
+    const applied = applyProposalToPlan(withRow, prop.payload, interview());
+    expect(applied.days.flatMap((d) => d.exercises.map((e) => e.exerciseId))).not.toContain('barbell-row');
   });
 
   it('sem plano: não cria propostas de treino', async () => {

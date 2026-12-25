@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { interviewSchema, type NutritionTargets, type TrainingPlan, type TrainingPlanContent } from '@linesfit/contracts';
-import { and, desc, eq, generatedPlans, type Database, type DbExecutor } from '@linesfit/database';
-import { computeNutritionTargets, generateTrainingPlan } from '@linesfit/engine';
+import { and, desc, eq, generatedPlans, sql, type Database, type DbExecutor } from '@linesfit/database';
+import { computeNutritionTargets, energyFloorKcal, generateTrainingPlan } from '@linesfit/engine';
 import { daysAgo } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
@@ -14,6 +14,22 @@ export type NutritionSource = 'generate' | 'adaptive' | 'coach' | 'onboarding';
 const COACH_TARGETS_GRACE_DAYS = 14;
 /** Intervalo mínimo entre recálculos adaptativos automáticos. */
 const ADAPTIVE_REFRESH_DAYS = 7;
+/** Variação máxima da meta calórica por recálculo adaptativo: ruído de registro não pode virar um corte brusco. */
+export const MAX_ADAPTIVE_STEP_KCAL = 150;
+
+/** Aproxima a meta salva da recalculada em passos limitados, sem nunca ficar abaixo do piso de segurança. */
+export function limitAdaptiveStep(saved: NutritionTargets, computed: NutritionTargets, floorKcal: number): NutritionTargets {
+  const delta = computed.energyKcal - saved.energyKcal;
+  if (Math.abs(delta) <= MAX_ADAPTIVE_STEP_KCAL) return computed;
+  const energyKcal = Math.max(floorKcal, saved.energyKcal + Math.sign(delta) * MAX_ADAPTIVE_STEP_KCAL);
+  const carbohydrateGrams = Math.max(0, Math.round((energyKcal - computed.proteinGrams * 4 - computed.fatGrams * 9) / 4));
+  return {
+    ...computed,
+    energyKcal,
+    carbohydrateGrams,
+    explanation: `Seus registros apontam para cerca de ${computed.energyKcal} kcal. Para mudar aos poucos, a meta foi de ${saved.energyKcal} para ${energyKcal} kcal, com ${carbohydrateGrams} g de carboidratos; reavaliamos em ${ADAPTIVE_REFRESH_DAYS} dias.`,
+  };
+}
 
 @Injectable()
 export class PlansService {
@@ -92,7 +108,16 @@ export class PlansService {
       || (computed.method === 'formula' && saved.method === 'formula' && source !== 'coach'
         && (computed.energyKcal !== saved.energyKcal || computed.proteinGrams !== saved.proteinGrams));
     if (!shouldSave) return saved;
-    return this.saveNutritionTargets(user, computed, computed.method === 'adaptive' ? 'adaptive' : saved ? 'generate' : 'onboarding', {
+    // Entrevista nova (ex.: mudou o objetivo) justifica o salto; só o ajuste automático é gradual.
+    const savedInterview = (savedRow?.inputSnapshot as { interviewVersion?: number } | null)?.interviewVersion;
+    const sameInterview = savedInterview === undefined || savedInterview === interviewRow.version;
+    const weightKg = progress
+      .filter((p) => p.weightKg !== null)
+      .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt))[0]?.weightKg ?? interview.weightKg;
+    const next = saved && computed.method === 'adaptive' && sameInterview
+      ? limitAdaptiveStep(saved, computed, energyFloorKcal(interview, weightKg, now))
+      : computed;
+    return this.saveNutritionTargets(user, next, computed.method === 'adaptive' ? 'adaptive' : saved ? 'generate' : 'onboarding', {
       interviewVersion: interviewRow.version,
     });
   }
@@ -100,6 +125,9 @@ export class PlansService {
   private async activate(
     tx: DbExecutor, user: AuthUser, type: 'training' | 'nutrition', content: unknown, rationale: string, inputSnapshot: unknown, aiRunId: string | null,
   ) {
+    // Serializa ativações concorrentes do mesmo usuário/tipo (ex.: dois GET /nutrition/targets ou dois generate
+    // simultâneos). Sem o lock, ambas arquivam e inserem 'active' → violação de generated_plans_one_active_uidx → 500.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plan:${user.userId}:${type}`}))`);
     const [last] = await tx.select({ version: generatedPlans.version }).from(generatedPlans)
       .where(and(owned(generatedPlans, user), eq(generatedPlans.type, type)))
       .orderBy(desc(generatedPlans.version)).limit(1);

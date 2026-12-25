@@ -27,19 +27,19 @@ No modo mock, qualquer e-mail e senha entram na conta demo (Alex: hipertrofia, i
 - `activePlan`, `todayCheckIn`, `nutritionTargets` → 200 com `null` (o client também aceita 404 → `null`).
 - `logSet` → `WorkoutSet` (upsert por exercício+série); `deleteSet` → 204; `startWorkout` do mesmo dia em andamento devolve o existente, outro dia → 409 (mock igual).
 - `completeWorkout` → `Workout`; check-in, treino e refeição geram mensagens do coach **em segundo plano** → o front chama `revalidateSoon()` (revalida `coach`/`today` após ~1,5 s e ~4,5 s). A tela de treino concluído mostra a mensagem `post_workout` quando chega.
-- `analyzeMeal` exige consentimento `ai_analysis` (403). A UI de foto mostra um pedido de permissão e reanalisa depois de conceder. O cadastro já oferece esse consentimento (marcado por padrão).
-- `PATCH /v1/auth/me {displayName?, timezone?}` → `updateMe` (extra na interface `LinesFitApi`, fora de `API_ROUTES`); usado no Perfil (nome + fuso).
+- `analyzeMeal` exige consentimento `ai_analysis` (403). A UI de foto mostra um pedido de permissão e reanalisa depois de conceder. O cadastro oferece esse consentimento (desmarcado por padrão, doc 06).
+- `PATCH /v1/auth/me {displayName?, timezone?}` → `updateMe` (agora em `API_ROUTES`, `updateMeRequestSchema`); usado no Perfil (nome + fuso).
+- `GET /v1/consents` → `listConsents` (última decisão por finalidade); o Perfil mostra o estado e só o botão aplicável (Permitir/Revogar).
 - `markRead` envia `{ ids }` ou `{}` (todas). `coachMessages` vem em ordem cronológica; o front ordena por garantia.
 - Fluxo completo validado: `LINESFIT_REAL_API=http://localhost:3333 npx vitest run test/real-api.test.ts` (no `npm test` padrão ele é pulado).
 - CORS: a API precisa listar a origem do web em `WEB_ORIGIN` (aceita lista separada por vírgula). Cookie `lf_session` httpOnly, SameSite=Lax.
 
 ## Lacunas nos contratos (contornadas sem editar `packages/contracts`)
 
-1. `API_ROUTES` não define os corpos de resposta; os formatos acima vieram da API. Sugestão ao arquiteto: declarar `updateMe` em `API_ROUTES` e os schemas de resposta de `consent`/`markRead`.
-2. Não existe `GET /v1/consents`, então o Perfil mostra "Permitir / Revogar" sem o estado atual.
-3. `loadStepKg === 0` no catálogo é tratado como peso corporal (sem campo de carga).
-4. O redirecionamento de auth é feito no cliente (`AuthGate`), porque o cookie da API (:3333) não chega ao servidor Next.
-5. No mock, uma dica de foto com "offline" simula `status: 'unavailable'`, e uma imagem com menos de 400 caracteres em base64 simula `low_quality`.
+1. Resolvido: `updateMe`, `listConsents`, `consentSchema`, `markReadResponseSchema` vêm dos contratos.
+2. `loadStepKg === 0` no catálogo é tratado como peso corporal (sem campo de carga).
+3. O redirecionamento de auth é feito no cliente (`AuthGate`), porque o cookie da API (:3333) não chega ao servidor Next.
+4. No mock, uma dica de foto com "offline" simula `status: 'unavailable'`, e uma imagem com menos de 400 caracteres em base64 simula `low_quality`.
 
 ## Pendências
 

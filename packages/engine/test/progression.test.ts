@@ -1,22 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { adjustDayForCheckIn, findExercise, lastPerformance, suggestLoads } from '../src/index.js';
 import type { PlanDay } from '@linesfit/contracts';
-import { checkIn, daysAgo, pe, workout } from './fixtures.js';
+import { NOW, checkIn, daysAgo, pe, workout } from './fixtures.js';
 
 describe('suggestLoads (progressão dupla)', () => {
   const bench = pe('barbell-bench-press', 3, 8, 10);
 
   it('sem histórico → carga null e pede a primeira sessão', () => {
-    const [s] = suggestLoads([bench], []);
+    const [s] = suggestLoads([bench], [], NOW);
     expect(s!.loadKg).toBeNull();
-    expect(s!.reason).toMatch(/registre a primeira sessão/i);
+    expect(s!.reason).toMatch(/Primeira vez/i);
+    expect(s!.reason).toMatch(/RPE ~7/);
     expect(s!.lastPerformance).toBeNull();
     expect(s!.repTarget).toBe(8);
   });
 
   it('topo da faixa em todas as séries com RPE ≤ 8 → +loadStep (2,5 kg composto)', () => {
     const w = workout(daysAgo(2), { 'barbell-bench-press': [{ load: 60, reps: 10, rpe: 8 }, { load: 60, reps: 10, rpe: 8 }, { load: 60, reps: 10, rpe: 7 }] });
-    const [s] = suggestLoads([bench], [w]);
+    const [s] = suggestLoads([bench], [w], NOW);
     expect(s!.loadKg).toBe(62.5);
     expect(s!.repTarget).toBe(8);
     expect(s!.lastPerformance).toBe('60 kg × 10, 10, 10');
@@ -25,19 +26,19 @@ describe('suggestLoads (progressão dupla)', () => {
   it('isolado sobe ~1 kg (loadStep do catálogo)', () => {
     const lat = pe('lateral-raise', 3, 10, 15);
     const w = workout(daysAgo(2), { 'lateral-raise': [{ load: 8, reps: 15 }, { load: 8, reps: 15 }, { load: 8, reps: 15 }] });
-    expect(suggestLoads([lat], [w])[0]!.loadKg).toBe(8 + findExercise('lateral-raise')!.loadStepKg);
+    expect(suggestLoads([lat], [w], NOW)[0]!.loadKg).toBe(8 + findExercise('lateral-raise')!.loadStepKg);
   });
 
   it('topo com RPE alto → mantém', () => {
     const w = workout(daysAgo(2), { 'barbell-bench-press': [{ load: 60, reps: 10, rpe: 9.5 }, { load: 60, reps: 10, rpe: 9 }, { load: 60, reps: 10, rpe: 10 }] });
-    const [s] = suggestLoads([bench], [w]);
+    const [s] = suggestLoads([bench], [w], NOW);
     expect(s!.loadKg).toBe(60);
-    expect(s!.reason).toMatch(/RPE alto/);
+    expect(s!.reason).toMatch(/no limite/);
   });
 
   it('dentro da faixa → mantém e busca +1 rep', () => {
     const w = workout(daysAgo(2), { 'barbell-bench-press': [{ load: 52, reps: 10 }, { load: 52, reps: 10 }, { load: 52, reps: 9 }] });
-    const [s] = suggestLoads([bench], [w]);
+    const [s] = suggestLoads([bench], [w], NOW);
     expect(s!.loadKg).toBe(52);
     expect(s!.repTarget).toBe(10);
     expect(s!.lastPerformance).toBe('52 kg × 10, 10, 9');
@@ -46,27 +47,45 @@ describe('suggestLoads (progressão dupla)', () => {
   it('falhou a faixa mínima em 2 sessões → −5%', () => {
     const w1 = workout(daysAgo(5), { 'barbell-bench-press': [{ load: 80, reps: 7 }, { load: 80, reps: 6 }] });
     const w2 = workout(daysAgo(2), { 'barbell-bench-press': [{ load: 80, reps: 6 }, { load: 80, reps: 6 }] });
-    const [s] = suggestLoads([bench], [w2, w1]);
+    const [s] = suggestLoads([bench], [w2, w1], NOW);
     expect(s!.loadKg).toBe(75); // 80 × 0,95 = 76 → arredondado ao incremento de 2,5 kg
-    expect(s!.reason).toMatch(/5%/);
+    expect(s!.reason).toMatch(/75 kg/);
+  });
+
+  it('−5% nunca é anulado pelo arredondamento (12 kg com passo de 2 kg → 10 kg)', () => {
+    const fly = pe('cable-crossover', 3, 10, 15);
+    const w1 = workout(daysAgo(5), { 'cable-crossover': [{ load: 12, reps: 9 }, { load: 12, reps: 8 }] });
+    const w2 = workout(daysAgo(2), { 'cable-crossover': [{ load: 12, reps: 9 }, { load: 12, reps: 8 }] });
+    expect(suggestLoads([fly], [w1, w2], NOW)[0]!.loadKg).toBe(10);
+  });
+
+  it('pausa longa → recomeça mais leve (≥ 14 dias: −10%; ≥ 28: −20%)', () => {
+    const w = workout(daysAgo(16), { 'barbell-bench-press': [{ load: 80, reps: 8 }, { load: 80, reps: 8 }] });
+    const [s] = suggestLoads([bench], [w], NOW);
+    expect(s!.loadKg).toBe(72.5);
+    expect(s!.reason).toMatch(/16 dias sem este exercício/);
+    const old = workout(daysAgo(30), { 'barbell-bench-press': [{ load: 80, reps: 8 }] });
+    expect(suggestLoads([bench], [old], NOW)[0]!.loadKg).toBe(65);
+    // sem pausa, nada muda
+    expect(suggestLoads([bench], [workout(daysAgo(6), { 'barbell-bench-press': [{ load: 80, reps: 8 }] })], NOW)[0]!.loadKg).toBe(80);
   });
 
   it('falhou só 1 sessão → mantém', () => {
     const w1 = workout(daysAgo(5), { 'barbell-bench-press': [{ load: 80, reps: 8 }, { load: 80, reps: 8 }] });
     const w2 = workout(daysAgo(2), { 'barbell-bench-press': [{ load: 80, reps: 6 }, { load: 80, reps: 6 }] });
-    expect(suggestLoads([bench], [w1, w2])[0]!.loadKg).toBe(80);
+    expect(suggestLoads([bench], [w1, w2], NOW)[0]!.loadKg).toBe(80);
   });
 
   it('ignora treinos em andamento e usa a sessão mais recente', () => {
     const done = workout(daysAgo(3), { 'barbell-bench-press': [{ load: 60, reps: 9 }] });
     const inProgress = workout(daysAgo(0), { 'barbell-bench-press': [{ load: 100, reps: 10 }] }, { status: 'in_progress', completedAt: null });
-    expect(suggestLoads([bench], [inProgress, done])[0]!.loadKg).toBe(60);
+    expect(suggestLoads([bench], [inProgress, done], NOW)[0]!.loadKg).toBe(60);
   });
 
   it('peso corporal progride por reps', () => {
     const push = pe('push-up', 3, 8, 15);
     const w = workout(daysAgo(2), { 'push-up': [{ load: null, reps: 12 }, { load: null, reps: 11 }] });
-    const [s] = suggestLoads([push], [w]);
+    const [s] = suggestLoads([push], [w], NOW);
     expect(s!.loadKg).toBeNull();
     expect(s!.repTarget).toBe(12);
     expect(s!.lastPerformance).toBe('peso corporal × 12, 11');

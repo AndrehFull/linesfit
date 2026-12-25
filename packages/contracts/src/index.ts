@@ -138,6 +138,24 @@ export const consentRequestSchema = z.object({
 });
 export type ConsentRequest = z.infer<typeof consentRequestSchema>;
 
+export const consentSchema = z.object({
+  purpose: consentPurposeSchema,
+  decision: z.enum(['granted', 'denied', 'revoked']),
+  documentVersion: z.string(),
+  decidedAt: isoDateTime,
+});
+export type Consent = z.infer<typeof consentSchema>;
+
+/** Estado atual (última decisão) por finalidade; finalidades nunca decididas ficam de fora. */
+export const consentStateSchema = z.array(consentSchema);
+export type ConsentState = z.infer<typeof consentStateSchema>;
+
+export const updateMeRequestSchema = z.object({
+  displayName: z.string().trim().min(1).max(80).optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
+}).refine((v) => v.displayName !== undefined || v.timezone !== undefined, { message: 'Informe ao menos um campo.' });
+export type UpdateMeRequest = z.infer<typeof updateMeRequestSchema>;
+
 /* ------------------------------------------------------------------ */
 /* Treino                                                              */
 /* ------------------------------------------------------------------ */
@@ -237,7 +255,7 @@ export const startWorkoutRequestSchema = z.object({ dayKey: z.string().max(4) })
 export type StartWorkoutRequest = z.infer<typeof startWorkoutRequestSchema>;
 
 export const logSetRequestSchema = z.object({
-  exerciseId: z.string(),
+  exerciseId: z.string().min(1).max(80),
   setNumber: z.number().int().min(1).max(20),
   loadKg: z.number().min(0).max(1000).nullable(),
   repetitions: z.number().int().min(0).max(100),
@@ -337,7 +355,7 @@ export type Food = z.infer<typeof foodSchema>;
 
 export const mealItemInputSchema = z.object({
   name: z.string().min(1).max(120),
-  foodId: z.string().optional(),
+  foodId: z.string().max(80).optional(),
   grams: z.number().min(0).max(3000).optional(),
   portionDescription: z.string().max(120).default(''),
   energyKcal: z.number().min(0).max(5000),
@@ -518,6 +536,11 @@ export const coachMessageSchema = z.object({
 export type CoachMessage = z.infer<typeof coachMessageSchema>;
 
 export const sendCoachMessageRequestSchema = z.object({ text: z.string().trim().min(1).max(4000) });
+export const markReadRequestSchema = z.object({ ids: z.array(uuidSchema).max(200).optional() });
+export type MarkReadRequest = z.infer<typeof markReadRequestSchema>;
+export const markReadResponseSchema = z.object({ updated: z.number().int() });
+export type MarkReadResponse = z.infer<typeof markReadResponseSchema>;
+
 export type SendCoachMessageRequest = z.infer<typeof sendCoachMessageRequestSchema>;
 
 export const sendCoachMessageResponseSchema = z.object({
@@ -584,6 +607,10 @@ export const exportSchema = z.object({
   coachMessages: z.array(coachMessageSchema),
   coachNotes: z.array(coachNoteSchema),
   proposals: z.array(coachProposalSchema),
+  /** histórico de decisões de consentimento (todas, em ordem cronológica) */
+  consents: z.array(consentSchema).default([]),
+  /** todas as versões da entrevista (a atual também está em `profile`) */
+  profileVersions: z.array(profileSchema).default([]),
 });
 export type ExportBundle = z.infer<typeof exportSchema>;
 
@@ -597,9 +624,11 @@ export const API_ROUTES = {
   login: 'POST /v1/auth/login',
   logout: 'POST /v1/auth/logout',
   me: 'GET /v1/auth/me',
+  updateMe: 'PATCH /v1/auth/me',
   getProfile: 'GET /v1/profile',
   putProfile: 'PUT /v1/profile',
   consent: 'POST /v1/consents',
+  listConsents: 'GET /v1/consents',
   generatePlan: 'POST /v1/plans/training/generate',
   activePlan: 'GET /v1/plans/training/active',
   listPlans: 'GET /v1/plans/training',

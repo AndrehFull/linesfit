@@ -1,12 +1,12 @@
 import {
   API_ROUTES, analyzeMealRequestSchema, apiErrorSchema, bodyInsightsSchema, checkInRequestSchema, checkInSchema,
-  coachMessageSchema, coachNoteSchema, coachProposalSchema, completeWorkoutRequestSchema, consentRequestSchema,
+  coachMessageSchema, coachNoteSchema, coachProposalSchema, completeWorkoutRequestSchema, consentRequestSchema, consentSchema, consentStateSchema,
   createMealRequestSchema, decideProposalResponseSchema, exerciseSchema, exportSchema, foodSchema,
   healthResponseSchema, interviewSchema, logSetRequestSchema, loginRequestSchema, mealAnalysisSchema, mealSchema,
   meSchema, nutritionDaySchema, nutritionTargetsSchema, profileSchema, progressEntryRequestSchema,
   progressEntrySchema, registerRequestSchema, sendCoachMessageRequestSchema, sendCoachMessageResponseSchema,
   startWorkoutRequestSchema, statusSignalSchema, todaySchema, trainingPlanSchema, workoutSchema, workoutSetSchema,
-  workoutSummarySchema,
+  workoutSummarySchema, markReadRequestSchema, markReadResponseSchema, updateMeRequestSchema,
 } from '@linesfit/contracts';
 import { ApiError } from './errors';
 import type { LinesFitApi, RouteName } from './types';
@@ -111,7 +111,8 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     me: () => call('me', meSchema),
     getProfile: () => call('getProfile', profileSchema),
     putProfile: (b) => call('putProfile', profileSchema, { body: interviewSchema.parse(b) }),
-    consent: (b) => callVoid('consent', { body: consentRequestSchema.parse(b) }),
+    consent: (b) => call('consent', consentSchema, { body: consentRequestSchema.parse(b) }),
+    listConsents: () => call('listConsents', consentStateSchema),
     generatePlan: () => call('generatePlan', trainingPlanSchema, { body: {} }),
     activePlan: () => callNullable('activePlan', trainingPlanSchema),
     listPlans: () => call('listPlans', trainingPlanSchema.array()),
@@ -137,7 +138,7 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     body: () => call('body', bodyInsightsSchema),
     coachMessages: (p = {}) => call('coachMessages', coachMessageSchema.array(), { query: { limit: p.limit, before: p.before } }),
     sendCoach: (text) => call('sendCoach', sendCoachMessageResponseSchema, { body: sendCoachMessageRequestSchema.parse({ text }) }),
-    markRead: (ids) => callVoid('markRead', { body: ids && ids.length ? { ids } : {} }),
+    markRead: (ids) => call('markRead', markReadResponseSchema, { body: markReadRequestSchema.parse(ids && ids.length ? { ids } : {}) }),
     proposals: (status) => call('proposals', coachProposalSchema.array(), { query: { status } }),
     acceptProposal: (id) => call('acceptProposal', decideProposalResponseSchema, { params: { id }, body: {} }),
     rejectProposal: (id) => call('rejectProposal', decideProposalResponseSchema, { params: { id }, body: {} }),
@@ -146,10 +147,6 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     weeklyReview: () => call('weeklyReview', sendCoachMessageResponseSchema, { body: {} }),
     export: () => call('export', exportSchema),
     deleteAccount: () => callVoid('deleteAccount'),
-    updateMe: async (b) => {
-      const route = { method: 'PATCH', path: '/v1/auth/me' };
-      const { json } = await raw(route, { body: b });
-      return parse(meSchema, json, route);
-    },
+    updateMe: (b) => call('updateMe', meSchema, { body: updateMeRequestSchema.parse(b) }),
   };
 }

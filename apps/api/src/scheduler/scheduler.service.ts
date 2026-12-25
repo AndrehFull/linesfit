@@ -9,6 +9,7 @@ import { localDate, localHour, localWeekday } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
+import { safeErrorMessage } from '../common/safe-error.js';
 
 /** Janelas (hora local) — uma vez por período graças ao registro em scheduled_runs. */
 export const BRIEFING_HOURS = { from: 7, to: 10 } as const; // 07:00–10:59
@@ -68,7 +69,7 @@ export class SchedulerService {
         } catch (error) {
           ok = false;
           report.errors += 1;
-          this.logger.error(`job ${job.key} falhou para usuário ${user.userId}: ${(error as Error).message}`);
+          this.logger.error(`job ${job.key} falhou para usuário ${user.userId}: ${safeErrorMessage(error)}`);
         }
         await this.db.update(scheduledRuns).set({ succeeded: ok, finishedAt: new Date(), updatedAt: new Date() })
           .where(and(eq(scheduledRuns.userId, user.userId), eq(scheduledRuns.jobKey, job.key)));
