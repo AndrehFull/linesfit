@@ -77,7 +77,7 @@ describe('coach (leitura, propostas, memória)', () => {
     expect(decided.plan).toBeNull();
 
     expect((await agent.post(`/v1/coach/proposals/${proposalId}/reject`)).status).toBe(409);
-    expect((await agent.post(`/v1/coach/proposals/${proposalId}/accept`)).status).toBe(501);
+    expect((await agent.post(`/v1/coach/proposals/${proposalId}/accept`)).status).toBe(409);
   });
 
   it('lista e apaga notas de memória', async () => {

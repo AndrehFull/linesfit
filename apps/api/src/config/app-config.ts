@@ -13,7 +13,14 @@ const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_MODEL_COACH: z.string().optional(),
   OPENROUTER_MODEL_VISION: z.string().optional(),
+  OPENROUTER_BASE_URL: z.string().optional(),
+  OPENROUTER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).optional(),
+  SCHEDULER_ENABLED: z.enum(['true', 'false']).optional(),
+  PROPOSAL_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
+
+export const DEFAULT_COACH_MODEL = 'anthropic/claude-sonnet-4.5';
+
 
 /** Configuração tipada lida do ambiente (uma vez, no boot). */
 export class AppConfig {
@@ -27,7 +34,9 @@ export class AppConfig {
   readonly loginWindowMs: number;
   readonly bodyLimit: string;
   readonly logRequests: boolean;
-  readonly openRouter: { apiKey: string | null; coachModel: string | null; visionModel: string | null };
+  readonly openRouter: { apiKey: string | null; coachModel: string; visionModel: string; baseUrl: string | null; timeoutMs: number | null };
+  readonly schedulerEnabled: boolean;
+  readonly proposalExpiryDays: number;
 
   constructor(env: Record<string, string | undefined> = process.env) {
     const parsed = envSchema.safeParse(env);
@@ -46,10 +55,15 @@ export class AppConfig {
     this.loginWindowMs = e.LOGIN_WINDOW_MINUTES * 60 * 1000;
     this.bodyLimit = e.BODY_LIMIT;
     this.logRequests = e.LOG_REQUESTS ? e.LOG_REQUESTS === 'true' : e.NODE_ENV !== 'test';
+    const coachModel = e.OPENROUTER_MODEL_COACH || DEFAULT_COACH_MODEL;
     this.openRouter = {
       apiKey: e.OPENROUTER_API_KEY || null,
-      coachModel: e.OPENROUTER_MODEL_COACH || null,
-      visionModel: e.OPENROUTER_MODEL_VISION || null,
+      coachModel,
+      visionModel: e.OPENROUTER_MODEL_VISION || coachModel,
+      baseUrl: e.OPENROUTER_BASE_URL || null,
+      timeoutMs: e.OPENROUTER_TIMEOUT_MS ?? null,
     };
+    this.schedulerEnabled = e.SCHEDULER_ENABLED ? e.SCHEDULER_ENABLED === 'true' : e.NODE_ENV !== 'test';
+    this.proposalExpiryDays = e.PROPOSAL_EXPIRY_DAYS;
   }
 }

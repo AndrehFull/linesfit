@@ -1,4 +1,4 @@
-import { meSchema, profileSchema, trainingPlanSchema, workoutSchema, workoutSummarySchema, type Workout } from '@linesfit/contracts';
+import { exerciseSchema, meSchema, workoutSetSchema, profileSchema, trainingPlanSchema, workoutSchema, workoutSummarySchema, type Workout } from '@linesfit/contracts';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertActivePlan, registerUser, sampleInterview, useTestApp, type Agent } from './helpers.js';
@@ -47,10 +47,10 @@ describe('profile → plano → treino', () => {
     expect((await agent.post('/v1/workouts').send({ dayKey: 'A' })).status).toBe(409);
   });
 
-  it('exercícios: catálogo vazio na onda 1', async () => {
+  it('exercícios: catálogo do engine', async () => {
     const res = await agent.get('/v1/exercises');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
+    expect(z.array(exerciseSchema).parse(res.body).length).toBeGreaterThan(20);
   });
 
   let workout: Workout;
@@ -72,7 +72,8 @@ describe('profile → plano → treino', () => {
     expect(workout.dayKey).toBe('A');
     expect(workout.name).toBe('Peito e tríceps');
     expect(workout.plannedExercises.map((e) => e.exerciseId)).toEqual(['bench_press', 'triceps_pushdown']);
-    expect(workout.suggestions).toEqual([]);
+    expect(workout.suggestions.map((x) => x.exerciseId)).toEqual(['bench_press', 'triceps_pushdown']);
+    expect(workout.suggestions[0]!.lastPerformance).toBeNull();
     expect(workout.sets).toEqual([]);
   });
 
@@ -86,11 +87,13 @@ describe('profile → plano → treino', () => {
   it('registra séries com upsert por exercício+série', async () => {
     let res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'bench_press', setNumber: 1, loadKg: 40, repetitions: 10, rpe: 7 });
     expect(res.status).toBe(200);
+    const firstSet = workoutSetSchema.parse(res.body);
     res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'bench_press', setNumber: 2, loadKg: 40, repetitions: 9 });
     res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'triceps_pushdown', setNumber: 1, loadKg: 20, repetitions: 12, rpe: 8 });
-    // upsert: corrige a série 1 do supino
+    // upsert: corrige a série 1 do supino (mesmo id)
     res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'bench_press', setNumber: 1, loadKg: 42.5, repetitions: 8, rpe: 8 });
-    const w = workoutSchema.parse(res.body);
+    expect(workoutSetSchema.parse(res.body)).toMatchObject({ id: firstSet.id, loadKg: 42.5 });
+    const w = workoutSchema.parse((await agent.get(`/v1/workouts/${workout.id}`)).body);
     expect(w.sets).toHaveLength(3);
     const first = w.sets.find((s) => s.exerciseId === 'bench_press' && s.setNumber === 1)!;
     expect(first).toMatchObject({ loadKg: 42.5, repetitions: 8, rpe: 8, exerciseName: 'Supino reto', position: 0 });
@@ -101,15 +104,13 @@ describe('profile → plano → treino', () => {
   });
 
   it('exercício fora do plano entra no fim; delete de série', async () => {
-    let res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'dips', setNumber: 1, loadKg: null, repetitions: 10 });
-    let w = workoutSchema.parse(res.body);
-    const extra = w.sets.find((s) => s.exerciseId === 'dips')!;
-    expect(extra).toMatchObject({ position: 2, exerciseName: 'dips', loadKg: null });
+    const res = await agent.post(`/v1/workouts/${workout.id}/sets`).send({ exerciseId: 'my_custom_move', setNumber: 1, loadKg: null, repetitions: 10 });
+    const extra = workoutSetSchema.parse(res.body);
+    expect(extra).toMatchObject({ position: 2, exerciseName: 'my_custom_move', loadKg: null });
 
-    res = await agent.delete(`/v1/workouts/${workout.id}/sets/${extra.id}`);
-    expect(res.status).toBe(200);
-    w = workoutSchema.parse(res.body);
-    expect(w.sets.some((s) => s.exerciseId === 'dips')).toBe(false);
+    expect((await agent.delete(`/v1/workouts/${workout.id}/sets/${extra.id}`)).status).toBe(204);
+    const w = workoutSchema.parse((await agent.get(`/v1/workouts/${workout.id}`)).body);
+    expect(w.sets.some((s) => s.exerciseId === 'my_custom_move')).toBe(false);
     expect((await agent.delete(`/v1/workouts/${workout.id}/sets/${extra.id}`)).status).toBe(404);
   });
 

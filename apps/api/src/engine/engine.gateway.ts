@@ -1,27 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import type { Exercise, LoadSuggestion, PlanExercise, Workout } from '@linesfit/contracts';
+import type { Exercise, Food, LoadSuggestion, PlanExercise, Workout } from '@linesfit/contracts';
+import { EXERCISES, findExercise, searchFoods, suggestLoads } from '@linesfit/engine';
 
 /**
- * Ponto único de acesso ao @linesfit/engine.
- *
- * Onda 1: o engine ainda não existe em runtime, então este gateway devolve respostas neutras
- * (catálogo vazio, sem sugestões). Onda 2: importar `@linesfit/engine` aqui e delegar —
- * nenhum controller/service precisa mudar de assinatura.
+ * Acesso ao catálogo/progressão do @linesfit/engine usado por controllers simples.
+ * (Funções puras de métricas/coach são importadas direto de '@linesfit/engine' nos services.)
  */
 @Injectable()
 export class EngineGateway {
-  /** false enquanto o engine não estiver plugado (onda 1). */
-  readonly available: boolean = false;
+  readonly available: boolean = true;
 
   listExercises(): Exercise[] {
-    return [];
+    return [...EXERCISES];
   }
 
-  findExercise(_id: string): Exercise | undefined {
-    return undefined;
+  findExercise(id: string): Exercise | undefined {
+    return findExercise(id);
   }
 
-  suggestLoads(_planned: PlanExercise[], _history: Workout[]): LoadSuggestion[] {
-    return [];
+  suggestLoads(planned: PlanExercise[], history: Workout[]): LoadSuggestion[] {
+    return suggestLoads(planned, history);
+  }
+
+  searchFoods(query: string, limit = 20): Food[] {
+    return searchFoods(query, limit);
   }
 }

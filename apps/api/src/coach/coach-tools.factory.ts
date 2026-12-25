@@ -1,20 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import { coachNotes, coachProposals, safetyFlags, type Database } from '@linesfit/database';
+import { and, coachNotes, coachProposals, eq, safetyFlags, type Database } from '@linesfit/database';
+import { estimateOneRepMax } from '@linesfit/engine';
 import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import {
-  activeNutritionTargets, activeTrainingPlan, loadCheckIns, loadMeals, loadProgress, loadWorkouts,
+  activeNutritionTargets, activeTrainingPlan, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
 } from '../domain/queries.js';
 import type { CoachToolHandlers } from '../engine/engine-types.js';
 
-/** Epley. TODO(onda 2): usar engine.estimateOneRepMax para ficar idêntico às métricas. */
-const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(loadKg * (1 + reps / 30) * 10) / 10);
+/** JSON com chaves ordenadas (jsonb do Postgres reordena chaves). */
+export function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(estimateOneRepMax(loadKg, reps) * 10) / 10);
 
 /**
  * Implementação das ferramentas do coach (CoachToolHandlers do engine), sempre escopadas ao usuário.
- * Onda 2: passar `create(user)` para engine.runCoachAgent({ tools }).
+ * Passado para engine.runCoachAgent({ tools }). `getMetrics` é fornecido pelo CoachService (depende do histórico carregado).
  */
 @Injectable()
 export class CoachToolsFactory {
@@ -48,7 +57,7 @@ export class CoachToolsFactory {
       getCheckIns: async ({ days }) => loadCheckIns(db, user, { sinceDate: localDate(user.timezone, daysAgo(days)) }),
       getActivePlan: async () => activeTrainingPlan(db, user),
       getMetrics: opts.getMetrics ?? (async () => {
-        throw new Error('getMetrics depende do engine (onda 2)');
+        throw new Error('getMetrics indisponível neste contexto');
       }),
       saveMemoryNote: async (note) => {
         const [row] = await db.insert(coachNotes).values({
@@ -57,6 +66,12 @@ export class CoachToolsFactory {
         return { id: row!.id };
       },
       createProposal: async (p) => {
+        // Evita duplicar proposta pendente idêntica (ex.: alerta e revisão semanal na mesma semana)
+        const pending = await db.select({ id: coachProposals.id, payload: coachProposals.payload }).from(coachProposals)
+          .where(and(owned(coachProposals, user), eq(coachProposals.status, 'pending')));
+        const key = stableStringify(p.payload);
+        const dup = pending.find((x) => stableStringify(x.payload) === key);
+        if (dup) return { id: dup.id };
         const [row] = await db.insert(coachProposals).values({
           tenantId: user.tenantId, userId: user.userId, kind: p.kind, title: p.title, rationale: p.rationale,
           evidence: p.evidence, payload: p.payload, aiRunId: opts.aiRunId ?? null,

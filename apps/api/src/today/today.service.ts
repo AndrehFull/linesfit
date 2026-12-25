@@ -1,0 +1,79 @@
+import { Injectable } from '@nestjs/common';
+import { todaySchema, type Today, type Workout } from '@linesfit/contracts';
+import type { Database } from '@linesfit/database';
+import { adjustDayForCheckIn, computeStatusSignals, streakWeeks, suggestLoads } from '@linesfit/engine';
+import { CoachService } from '../coach/coach.service.js';
+import { greetingFor, localDate, localHour } from '../common/time.js';
+import type { AuthUser } from '../common/types.js';
+import { InjectDb } from '../database/database.module.js';
+import { sumTotals } from '../domain/nutrition-math.js';
+import { activeTrainingPlan, findCheckInByDate, findUser, loadMeals, loadWorkouts } from '../domain/queries.js';
+import { nextPlanDay } from '../domain/rotation.js';
+import { HistoryService } from '../history/history.service.js';
+import { PlansService } from '../plans/plans.service.js';
+
+@Injectable()
+export class TodayService {
+  constructor(
+    @InjectDb() private readonly db: Database,
+    private readonly history: HistoryService,
+    private readonly plans: PlansService,
+    private readonly coach: CoachService,
+  ) {}
+
+  async today(user: AuthUser, now = new Date()): Promise<Today> {
+    const date = localDate(user.timezone, now);
+    const [me, history, checkIn, meals, targets, latest, counters] = await Promise.all([
+      findUser(this.db, user),
+      this.history.load(user, { now }),
+      findCheckInByDate(this.db, user, date),
+      loadMeals(this.db, user, { localDate: { date, timezone: user.timezone } }),
+      this.plans.currentNutritionTargets(user),
+      this.coach.latestCoachMessage(user),
+      this.coach.counters(user, now),
+    ]);
+    const firstName = me?.displayName?.trim().split(/\s+/)[0];
+    const plan = history?.activePlan ?? (await activeTrainingPlan(this.db, user));
+    const workouts: Workout[] = history?.workouts ?? (plan ? await loadWorkouts(this.db, user, { limit: 30 }) : []);
+
+    let nextWorkout: Today['nextWorkout'] = null;
+    if (plan) {
+      const completed = workouts.filter((w) => w.status === 'completed');
+      const inProgress = workouts.find((w) => w.status === 'in_progress') ?? null;
+      const completedToday = completed.some((w) => w.completedAt && localDate(user.timezone, new Date(w.completedAt)) === date);
+      const inPlanDay = inProgress?.dayKey ? plan.content.days.find((d) => d.key === inProgress.dayKey) : undefined;
+      let day;
+      let note: string | null = null;
+      if (inProgress && inPlanDay) {
+        // em andamento: usa o snapshot já ajustado no início do treino
+        day = { ...inPlanDay, exercises: inProgress.plannedExercises.length ? inProgress.plannedExercises : inPlanDay.exercises };
+      } else {
+        const adjusted = adjustDayForCheckIn(nextPlanDay(plan, workouts), checkIn);
+        day = adjusted.day;
+        note = adjusted.note;
+      }
+      nextWorkout = {
+        planId: plan.id,
+        day,
+        suggestions: suggestLoads(day.exercises, completed),
+        inProgressWorkoutId: inProgress?.id ?? null,
+        completedToday,
+        adjustedForCheckIn: note,
+      };
+    }
+
+    return todaySchema.parse({
+      date,
+      greeting: `${greetingFor(localHour(user.timezone, now))}${firstName ? `, ${firstName}` : ''}!`,
+      onboardingCompleted: me?.onboardingCompletedAt != null,
+      signals: history ? computeStatusSignals(history) : [],
+      checkIn,
+      nextWorkout,
+      nutrition: { ...sumTotals(meals), targets },
+      latestCoachMessage: latest,
+      unreadCoachMessages: counters.unread,
+      pendingProposals: counters.pendingProposals,
+      streakWeeks: history ? streakWeeks(history) : 0,
+    });
+  }
+}

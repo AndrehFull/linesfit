@@ -1,27 +1,59 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { type BeforeApplicationShutdown, Injectable, Logger } from '@nestjs/common';
 import type { CheckIn, Meal, Workout } from '@linesfit/contracts';
 import type { AuthUser } from '../common/types.js';
+import { AlertsService } from './alerts.service.js';
+import { CoachService } from './coach.service.js';
 
 /**
- * Ganchos de eventos de domínio que disparam o coach (gatilhos check_in, post_workout, meal_logged).
- *
- * Onda 1: no-op (registrado apenas em debug). Onda 2: montar CoachContext e chamar
- * engine.runCoachAgent em background (sem bloquear a resposta HTTP), salvando em coach_messages.
- * Os services de domínio já chamam estes métodos nos pontos certos.
+ * Ganchos de eventos de domínio que disparam o coach (check_in, post_workout, meal_logged).
+ * Rodam em segundo plano: a resposta HTTP principal não espera o LLM e nunca falha por causa do coach.
+ * `drain()` aguarda as execuções pendentes (testes e shutdown).
  */
 @Injectable()
-export class CoachEventsService {
+export class CoachEventsService implements BeforeApplicationShutdown {
   private readonly logger = new Logger('CoachEvents');
+  private readonly pending = new Set<Promise<void>>();
 
-  onWorkoutCompleted(_user: AuthUser, workout: Workout): void {
-    this.logger.debug(`post_workout pendente (onda 2) workout=${workout.id}`);
+  constructor(private readonly coach: CoachService, private readonly alerts: AlertsService) {}
+
+  onWorkoutCompleted(user: AuthUser, workout: Workout): void {
+    this.dispatch('post_workout', async () => {
+      await this.coach.run(user, 'post_workout', { event: { workout } });
+      // treino novo pode revelar estagnação/RPE alto
+      await this.alerts.sweep(user);
+    });
   }
 
-  onCheckIn(_user: AuthUser, checkIn: CheckIn): void {
-    this.logger.debug(`check_in pendente (onda 2) checkIn=${checkIn.id}`);
+  onCheckIn(user: AuthUser, checkIn: CheckIn): void {
+    this.dispatch('check_in', async () => {
+      await this.coach.run(user, 'check_in', { event: { checkIn } });
+    });
   }
 
-  onMealLogged(_user: AuthUser, meal: Meal): void {
-    this.logger.debug(`meal_logged pendente (onda 2) meal=${meal.id}`);
+  onMealLogged(user: AuthUser, meal: Meal): void {
+    this.dispatch('meal_logged', async () => {
+      await this.coach.run(user, 'meal_logged', { event: { meal } });
+    });
+  }
+
+  /** Aguarda todas as execuções em segundo plano. */
+  async drain(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.drain();
+  }
+
+  private dispatch(label: string, fn: () => Promise<void>): void {
+    const task = (async () => {
+      try {
+        await fn();
+      } catch (error) {
+        this.logger.error(`coach (${label}) falhou: ${(error as Error).message}`);
+      }
+    })();
+    this.pending.add(task);
+    void task.finally(() => this.pending.delete(task));
   }
 }

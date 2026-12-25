@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
+import { updateMeRequestSchema, type UpdateMeRequest } from './schemas.js';
 import { loginRequestSchema, registerRequestSchema, type LoginRequest, type Me, type RegisterRequest } from '@linesfit/contracts';
 import type { Request, Response } from 'express';
 import type { AuthUser } from '../common/types.js';
@@ -51,5 +52,11 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser): Promise<Me> {
     return this.auth.me(user);
+  }
+
+  /** Extra (ainda fora de contracts): atualiza displayName e/ou timezone (IANA). */
+  @Patch('me')
+  updateMe(@CurrentUser() user: AuthUser, @Body(zodPipe(updateMeRequestSchema)) body: UpdateMeRequest): Promise<Me> {
+    return this.auth.updateMe(user, body);
   }
 }

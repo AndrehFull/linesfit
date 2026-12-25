@@ -197,3 +197,11 @@ export const coachAlerts = pgTable('coach_alerts', {
   proposalId: uuid('proposal_id').references(() => coachProposals.id, { onDelete: 'set null' }),
   messageId: uuid('message_id').references(() => coachMessages.id, { onDelete: 'set null' }), ...timestamps,
 }, (table) => [uniqueIndex('coach_alerts_user_dedupe_uidx').on(table.userId, table.dedupeKey)]);
+
+/** Registro de execuções agendadas por usuário (idempotência do scheduler: 1 linha por job_key). */
+export const scheduledRuns = pgTable('scheduled_runs', {
+  id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** ex.: daily_briefing:2026-12-25, weekly_review:2026-W52, alert_sweep:2026-12-25 */
+  jobKey: text('job_key').notNull(), succeeded: boolean('succeeded'), finishedAt: timestamp('finished_at', { withTimezone: true }), ...timestamps,
+}, (table) => [uniqueIndex('scheduled_runs_user_job_uidx').on(table.userId, table.jobKey)]);

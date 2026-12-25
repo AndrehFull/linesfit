@@ -30,3 +30,22 @@ export function round1(n: number): number {
 export function daysAgo(days: number, from: Date = new Date()): Date {
   return new Date(from.getTime() - days * 24 * 60 * 60 * 1000);
 }
+
+/** Hora local (0–23) no fuso IANA. */
+export function localHour(timezone: string, at: Date = new Date()): number {
+  const h = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(at);
+  return Number(h) % 24;
+}
+
+/** Dia da semana local (0 = domingo … 6 = sábado). */
+export function localWeekday(timezone: string, at: Date = new Date()): number {
+  const wd = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short' }).format(at);
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd);
+}
+
+/** Saudação pt-BR pela hora local. */
+export function greetingFor(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Bom dia';
+  if (hour >= 12 && hour < 18) return 'Boa tarde';
+  return 'Boa noite';
+}

@@ -72,17 +72,6 @@ describe('validação e erros padronizados', () => {
     expect(apiErrorSchema.parse(res.body).message).toBe('Rota não encontrada.');
   });
 
-  it('endpoints da onda 2 → 501', async () => {
-    for (const [method, path] of [
-      ['post', '/v1/plans/training/generate'], ['get', '/v1/today'], ['post', '/v1/coach/messages'],
-      ['post', '/v1/coach/weekly-review'], ['get', '/v1/foods'], ['post', '/v1/meals/analyze'], ['get', '/v1/insights/status'],
-    ] as const) {
-      const res = await agent[method](path).send({});
-      expect(res.status, path).toBe(501);
-      apiErrorSchema.parse(res.body);
-    }
-  });
-
   it('CORS com credenciais para WEB_ORIGIN', async () => {
     const res = await request(ctx.app.getHttpServer()).options('/v1/auth/me')
       .set('Origin', 'http://localhost:3000').set('Access-Control-Request-Method', 'GET');

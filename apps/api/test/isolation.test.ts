@@ -1,5 +1,6 @@
 import { coachNotes, coachProposals, coachMessages } from '@linesfit/database';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CoachEventsService } from '../src/coach/coach-events.service.js';
 import { HistoryService } from '../src/history/history.service.js';
 import { insertActivePlan, registerUser, sampleInterview, testDb, userRow, useTestApp, type Agent } from './helpers.js';
 
@@ -21,7 +22,7 @@ beforeAll(async () => {
   const w = await a.post('/v1/workouts').send({ dayKey: 'A' });
   ids.workout = w.body.id;
   const s = await a.post(`/v1/workouts/${ids.workout}/sets`).send({ exerciseId: 'bench_press', setNumber: 1, loadKg: 50, repetitions: 8 });
-  ids.set = s.body.sets[0].id;
+  ids.set = s.body.id;
   const m = await a.post('/v1/meals').send({ mealType: 'lunch', items: [{ name: 'Feijão', energyKcal: 100, proteinGrams: 6, carbohydrateGrams: 14, fatGrams: 0.5 }] });
   ids.meal = m.body.id;
   await a.post('/v1/checkins').send({ sleepQuality: 3, energy: 3, soreness: 3 });
@@ -31,6 +32,7 @@ beforeAll(async () => {
   const owner = { tenantId: ua2.tenantId, userId: ua2.id };
   ids.note = (await testDb.db.insert(coachNotes).values({ ...owner, category: 'goal', content: 'Quer correr 10k' }).returning())[0]!.id;
   ids.proposal = (await testDb.db.insert(coachProposals).values({ ...owner, kind: 'deload', title: 'Deload', rationale: 'x', payload: { type: 'deload' } }).returning())[0]!.id;
+  await ctx.app.get(CoachEventsService).drain();
   ids.message = (await testDb.db.insert(coachMessages).values({ ...owner, role: 'coach', trigger: 'daily_briefing', content: 'Oi Alice' }).returning())[0]!.id;
 });
 
@@ -75,7 +77,8 @@ describe('isolamento entre tenants', () => {
     expect((await a.get('/v1/nutrition/day')).body.meals).toHaveLength(1);
     expect((await a.get('/v1/coach/notes')).body).toHaveLength(1);
     expect((await a.get('/v1/coach/proposals?status=pending')).body).toHaveLength(1);
-    expect((await a.get('/v1/coach/messages')).body[0].readAt).toBeNull();
+    const msgs = (await a.get('/v1/coach/messages')).body as Array<{ id: string; readAt: string | null }>;
+    expect(msgs.find((m) => m.id === ids.message)!.readAt).toBeNull();
   });
 
   it('export de B não contém nada de A', async () => {

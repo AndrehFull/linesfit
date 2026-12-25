@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import {
   completeWorkoutRequestSchema, logSetRequestSchema, startWorkoutRequestSchema,
-  type CompleteWorkoutRequest, type LogSetRequest, type StartWorkoutRequest, type Workout, type WorkoutSummary,
+  type CompleteWorkoutRequest, type LogSetRequest, type StartWorkoutRequest, type Workout, type WorkoutSet, type WorkoutSummary,
 } from '@linesfit/contracts';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -42,19 +42,20 @@ export class WorkoutsController {
     return this.workouts.get(user, id);
   }
 
-  /** Upsert: sempre 200 com o treino atualizado. */
+  /** Upsert: sempre 200 com a série gravada (WorkoutSet). */
   @Post(':id/sets')
   @HttpCode(200)
   logSet(
     @CurrentUser() user: AuthUser,
     @Param('id', UuidPipe) id: string,
     @Body(zodPipe(logSetRequestSchema)) body: LogSetRequest,
-  ): Promise<Workout> {
+  ): Promise<WorkoutSet> {
     return this.workouts.logSet(user, id, body);
   }
 
   @Delete(':id/sets/:setId')
-  deleteSet(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string, @Param('setId', UuidPipe) setId: string): Promise<Workout> {
+  @HttpCode(204)
+  deleteSet(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string, @Param('setId', UuidPipe) setId: string): Promise<void> {
     return this.workouts.deleteSet(user, id, setId);
   }
 

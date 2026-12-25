@@ -1,9 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
-import { createMealRequestSchema, isoDate, nutritionDaySchema, type CreateMealRequest, type Meal, type NutritionDay } from '@linesfit/contracts';
+import {
+  analyzeMealRequestSchema, createMealRequestSchema, isoDate, mealAnalysisSchema, nutritionDaySchema,
+  type AnalyzeMealRequest, type CreateMealRequest, type Food, type Meal, type MealAnalysis, type NutritionDay,
+} from '@linesfit/contracts';
+import { EngineGateway } from '../engine/engine.gateway.js';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
-import { NotImplementedYet } from '../common/errors.js';
 import { sendNullable } from '../common/json.js';
 import type { AuthUser } from '../common/types.js';
 import { UuidPipe } from '../common/uuid.pipe.js';
@@ -11,20 +14,22 @@ import { zodPipe } from '../common/zod-validation.pipe.js';
 import { NutritionService } from './nutrition.service.js';
 
 const dayQuerySchema = z.object({ date: isoDate.optional() });
+const foodsQuerySchema = z.object({ q: z.string().trim().max(80).default(''), limit: z.coerce.number().int().min(1).max(50).default(20) });
 
 @Controller()
 export class NutritionController {
-  constructor(private readonly nutrition: NutritionService) {}
+  constructor(private readonly nutrition: NutritionService, private readonly engine: EngineGateway) {}
 
   @Post('meals')
   create(@CurrentUser() user: AuthUser, @Body(zodPipe(createMealRequestSchema)) body: CreateMealRequest): Promise<Meal> {
     return this.nutrition.createMeal(user, body);
   }
 
-  /** TODO(onda 2): engine.analyzeMealPhoto (exige consentimento ai_analysis). Precisa vir antes de meals/:id. */
+  /** Análise por foto (não persiste a imagem). 200 com MealAnalysis; status `unavailable` sem LLM de visão. */
   @Post('meals/analyze')
-  analyze(): never {
-    throw new NotImplementedYet('A análise de refeição por foto');
+  @HttpCode(200)
+  async analyze(@CurrentUser() user: AuthUser, @Body(zodPipe(analyzeMealRequestSchema)) body: AnalyzeMealRequest): Promise<MealAnalysis> {
+    return mealAnalysisSchema.parse(await this.nutrition.analyze(user, body));
   }
 
   @Delete('meals/:id')
@@ -44,9 +49,9 @@ export class NutritionController {
     sendNullable(res, await this.nutrition.targets(user));
   }
 
-  /** TODO(onda 2): engine.searchFoods(q). */
+  /** Busca na tabela de alimentos do engine. `q` vazio → primeiros itens da tabela. */
   @Get('foods')
-  foods(): never {
-    throw new NotImplementedYet('A busca de alimentos');
+  foods(@Query(zodPipe(foodsQuerySchema)) query: z.infer<typeof foodsQuerySchema>): Food[] {
+    return this.engine.searchFoods(query.q, query.limit);
   }
 }

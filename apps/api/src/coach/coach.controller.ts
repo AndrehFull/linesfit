@@ -1,8 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { coachProposalSchema, isoDateTime, uuidSchema, type CoachMessage, type CoachNote, type CoachProposal, type DecideProposalResponse } from '@linesfit/contracts';
+import { Body, ConflictException, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import {
+  coachProposalSchema, decideProposalResponseSchema, isoDateTime, sendCoachMessageRequestSchema, sendCoachMessageResponseSchema, uuidSchema,
+  type CoachMessage, type CoachNote, type CoachProposal, type DecideProposalResponse, type SendCoachMessageRequest, type SendCoachMessageResponse,
+} from '@linesfit/contracts';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/decorators.js';
-import { NotImplementedYet } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
 import { UuidPipe } from '../common/uuid.pipe.js';
 import { zodPipe } from '../common/zod-validation.pipe.js';
@@ -24,10 +26,11 @@ export class CoachController {
     return this.coach.listMessages(user, q);
   }
 
-  /** TODO(onda 2): screenUserText → runCoachAgent → salvar mensagens/propostas/uso. */
+  /** Mensagem do usuário → coach (triagem de segurança, LLM ou offline). 201 com SendCoachMessageResponse. */
   @Post('messages')
-  send(): never {
-    throw new NotImplementedYet('A conversa com o coach');
+  async send(@CurrentUser() user: AuthUser, @Body(zodPipe(sendCoachMessageRequestSchema)) body: SendCoachMessageRequest): Promise<SendCoachMessageResponse> {
+    const outcome = await this.coach.run(user, 'user_message', { userText: body.text });
+    return sendCoachMessageResponseSchema.parse(outcome ?? { messages: [], proposals: [], mode: 'offline' });
   }
 
   /** Corpo opcional `{ ids?: uuid[] }`; sem ids marca todas as não lidas. */
@@ -42,10 +45,11 @@ export class CoachController {
     return this.coach.listProposals(user, q.status);
   }
 
-  /** TODO(onda 2): engine.applyProposalToPlan → plans.activateTrainingPlan / metas de nutrição. */
+  /** Aplica a proposta (nova versão do plano ou novas metas). 200 com DecideProposalResponse. */
   @Post('proposals/:id/accept')
-  accept(@Param('id', UuidPipe) _id: string): never {
-    throw new NotImplementedYet('Aceitar propostas');
+  @HttpCode(200)
+  async accept(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<DecideProposalResponse> {
+    return decideProposalResponseSchema.parse(await this.coach.acceptProposal(user, id));
   }
 
   @Post('proposals/:id/reject')
@@ -65,9 +69,12 @@ export class CoachController {
     return this.coach.deleteNote(user, id);
   }
 
-  /** TODO(onda 2): revisão semanal manual (mesmo fluxo do cron de domingo 20:00). */
+  /** Revisão semanal manual (mesmo fluxo do cron de domingo 20:00). 409 sem entrevista. */
   @Post('weekly-review')
-  weeklyReview(): never {
-    throw new NotImplementedYet('A revisão semanal');
+  @HttpCode(200)
+  async weeklyReview(@CurrentUser() user: AuthUser): Promise<SendCoachMessageResponse> {
+    const outcome = await this.coach.run(user, 'weekly_review');
+    if (!outcome) throw new ConflictException('Complete a entrevista para receber a revisão semanal.');
+    return sendCoachMessageResponseSchema.parse(outcome);
   }
 }

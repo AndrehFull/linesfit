@@ -19,7 +19,7 @@ export type DatabaseClient = ReturnType<typeof createDatabase>['client'];
 export type DbExecutor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
 
 /** Operadores do drizzle reexportados para que consumidores usem a mesma instância/versão. */
-export { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql, sum } from 'drizzle-orm';
+export { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql, sum } from 'drizzle-orm';
 export type { InferInsertModel, InferSelectModel, SQL } from 'drizzle-orm';
 export type { AnyPgColumn } from 'drizzle-orm/pg-core';
 

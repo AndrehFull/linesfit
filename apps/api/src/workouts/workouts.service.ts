@@ -1,14 +1,16 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  trainingPlanContentSchema, type CompleteWorkoutRequest, type LogSetRequest, type Workout, type WorkoutSummary,
+  trainingPlanContentSchema, type CompleteWorkoutRequest, type LogSetRequest, type Workout, type WorkoutSet, type WorkoutSummary,
 } from '@linesfit/contracts';
+import { adjustDayForCheckIn } from '@linesfit/engine';
 import { and, count, eq, inArray, sql, workoutSets, workouts, type Database } from '@linesfit/database';
 import { isUniqueViolation } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
 import { CoachEventsService } from '../coach/coach-events.service.js';
 import { InjectDb } from '../database/database.module.js';
-import { parsePlannedExercises, toWorkout, toWorkoutSummary } from '../domain/mappers.js';
-import { activePlanRow, findWorkoutRow, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
+import { parsePlannedExercises, toWorkout, toWorkoutSet, toWorkoutSummary } from '../domain/mappers.js';
+import { activePlanRow, findCheckInByDate, findWorkoutRow, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
+import { localDate } from '../common/time.js';
 import { EngineGateway } from '../engine/engine.gateway.js';
 
 const workoutNotFound = () => new NotFoundException('Treino não encontrado.');
@@ -22,7 +24,8 @@ export class WorkoutsService {
   ) {}
 
   /**
-   * Inicia o treino de um dia do plano ativo, guardando snapshot dos exercícios planejados.
+   * Inicia o treino de um dia do plano ativo, guardando snapshot dos exercícios planejados
+   * (já ajustados pelo check-in de hoje, se houver — mesma lógica do GET /today).
    * Se já houver treino em andamento do mesmo dia/plano, devolve-o (idempotente).
    */
   async start(user: AuthUser, dayKey: string): Promise<{ workout: Workout; created: boolean }> {
@@ -40,10 +43,12 @@ export class WorkoutsService {
       throw new ConflictException('Já existe um treino em andamento. Conclua-o antes de iniciar outro.');
     }
 
+    const checkIn = await findCheckInByDate(this.db, user, localDate(user.timezone));
+    const adjusted = adjustDayForCheckIn(day, checkIn).day;
     try {
       const [row] = await this.db.insert(workouts).values({
         tenantId: user.tenantId, userId: user.userId, generatedPlanId: plan.id, dayKey: day.key, name: day.name,
-        status: 'in_progress', startedAt: new Date(), plannedExercises: day.exercises,
+        status: 'in_progress', startedAt: new Date(), plannedExercises: adjusted.exercises,
       }).returning();
       return { workout: await this.withSuggestions(user, toWorkout(row!, [])), created: true };
     } catch (error) {
@@ -74,8 +79,8 @@ export class WorkoutsService {
     return this.withSuggestions(user, workout);
   }
 
-  /** Upsert por (exercício, número da série). */
-  async logSet(user: AuthUser, id: string, input: LogSetRequest): Promise<Workout> {
+  /** Upsert por (exercício, número da série). Devolve a série gravada. */
+  async logSet(user: AuthUser, id: string, input: LogSetRequest): Promise<WorkoutSet> {
     const row = await findWorkoutRow(this.db, user, id);
     if (!row) throw workoutNotFound();
     const planned = parsePlannedExercises(row.plannedExercises);
@@ -93,18 +98,18 @@ export class WorkoutsService {
     }
 
     const now = new Date();
-    await this.db.insert(workoutSets).values({
+    const [saved] = await this.db.insert(workoutSets).values({
       tenantId: user.tenantId, workoutId: row.id, exerciseId: input.exerciseId, exerciseName: exerciseName ?? input.exerciseId,
       position, setNumber: input.setNumber, loadKg: input.loadKg, repetitions: input.repetitions, rpe: input.rpe, completedAt: now,
     }).onConflictDoUpdate({
       target: [workoutSets.workoutId, workoutSets.exerciseId, workoutSets.setNumber],
       set: { loadKg: input.loadKg, repetitions: input.repetitions, rpe: input.rpe, completedAt: now, updatedAt: now },
-    });
+    }).returning();
     await this.touch(row.id);
-    return this.get(user, row.id);
+    return toWorkoutSet(saved!);
   }
 
-  async deleteSet(user: AuthUser, id: string, setId: string): Promise<Workout> {
+  async deleteSet(user: AuthUser, id: string, setId: string): Promise<void> {
     const row = await findWorkoutRow(this.db, user, id);
     if (!row) throw workoutNotFound();
     const deleted = await this.db.delete(workoutSets)
@@ -112,7 +117,6 @@ export class WorkoutsService {
       .returning({ id: workoutSets.id });
     if (deleted.length === 0) throw new NotFoundException('Série não encontrada.');
     await this.touch(row.id);
-    return this.get(user, row.id);
   }
 
   async complete(user: AuthUser, id: string, input: CompleteWorkoutRequest): Promise<Workout> {
@@ -137,10 +141,10 @@ export class WorkoutsService {
     await this.db.update(workouts).set({ updatedAt: new Date() }).where(eq(workouts.id, workoutId));
   }
 
-  /** Sugestões de carga só para treino em andamento e quando o engine estiver plugado (onda 2). */
+  /** Sugestões de carga (progressão dupla do engine) para treino em andamento, a partir dos treinos concluídos. */
   private async withSuggestions(user: AuthUser, workout: Workout): Promise<Workout> {
-    if (!this.engine.available || workout.status !== 'in_progress') return workout;
-    const history = await loadWorkouts(this.db, user, { status: 'completed', limit: 60 });
+    if (workout.status !== 'in_progress') return workout;
+    const history = (await loadWorkouts(this.db, user, { status: 'completed', limit: 60 })).filter((w) => w.id !== workout.id);
     return { ...workout, suggestions: this.engine.suggestLoads(workout.plannedExercises, history) };
   }
 }

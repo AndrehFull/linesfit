@@ -1,6 +1,7 @@
 import { ConflictException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { LoginRequest, Me, RegisterRequest } from '@linesfit/contracts';
-import { consents, eq, tenants, users, type Database } from '@linesfit/database';
+import { and, consents, eq, tenants, users, type Database } from '@linesfit/database';
+import type { UpdateMeRequest } from './schemas.js';
 import { isUniqueViolation } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
@@ -63,6 +64,16 @@ export class AuthService {
     }
     this.limiter.reset(ip, email);
     return { id: user.id, tenantId: user.tenantId, me: toMe(user) };
+  }
+
+  async updateMe(auth: AuthUser, input: UpdateMeRequest): Promise<Me> {
+    const [row] = await this.db.update(users).set({
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+      updatedAt: new Date(),
+    }).where(and(eq(users.id, auth.userId), eq(users.tenantId, auth.tenantId))).returning();
+    if (!row) throw new UnauthorizedException('Sessão inválida ou expirada. Entre novamente.');
+    return toMe(row);
   }
 
   async me(auth: AuthUser): Promise<Me> {

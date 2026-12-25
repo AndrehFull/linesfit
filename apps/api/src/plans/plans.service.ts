@@ -1,10 +1,19 @@
-import { Injectable } from '@nestjs/common';
-import type { TrainingPlan, TrainingPlanContent } from '@linesfit/contracts';
-import { and, desc, eq, generatedPlans, type Database } from '@linesfit/database';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { interviewSchema, type NutritionTargets, type TrainingPlan, type TrainingPlanContent } from '@linesfit/contracts';
+import { and, desc, eq, generatedPlans, type Database, type DbExecutor } from '@linesfit/database';
+import { computeNutritionTargets, generateTrainingPlan } from '@linesfit/engine';
+import { daysAgo } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
-import { toTrainingPlan } from '../domain/mappers.js';
-import { activeTrainingPlan, listTrainingPlans, owned } from '../domain/queries.js';
+import { toNutritionTargets, toTrainingPlan } from '../domain/mappers.js';
+import { activePlanRow, activeTrainingPlan, latestInterview, listTrainingPlans, loadMeals, loadProgress, owned } from '../domain/queries.js';
+
+export type NutritionSource = 'generate' | 'adaptive' | 'coach' | 'onboarding';
+
+/** Janela em que metas definidas pelo coach (proposta aceita) não são sobrescritas pelo recálculo adaptativo. */
+const COACH_TARGETS_GRACE_DAYS = 14;
+/** Intervalo mínimo entre recálculos adaptativos automáticos. */
+const ADAPTIVE_REFRESH_DAYS = 7;
 
 @Injectable()
 export class PlansService {
@@ -18,9 +27,24 @@ export class PlansService {
     return listTrainingPlans(this.db, user);
   }
 
+  /** Gera plano de treino + metas de nutrição a partir da entrevista mais recente. */
+  async generate(user: AuthUser, now = new Date()): Promise<{ plan: TrainingPlan; targets: NutritionTargets }> {
+    const interviewRow = await latestInterview(this.db, user);
+    if (!interviewRow) throw new ConflictException('Complete a entrevista antes de gerar o plano.');
+    const interview = interviewSchema.parse(interviewRow.responses);
+    const draft = generateTrainingPlan(interview);
+    const plan = await this.activateTrainingPlan(user, draft, { source: 'generate', interviewVersion: interviewRow.version, interview });
+    const [progress, meals] = await Promise.all([
+      loadProgress(this.db, user, { since: daysAgo(60, now) }),
+      loadMeals(this.db, user, { since: daysAgo(35, now) }),
+    ]);
+    const targets = computeNutritionTargets(interview, { progress, meals, now });
+    await this.saveNutritionTargets(user, targets, 'generate', { interviewVersion: interviewRow.version });
+    return { plan, targets };
+  }
+
   /**
    * Salva nova versão de plano de treino como ativa e arquiva a anterior (nunca sobrescreve).
-   * Usado na onda 2 por generate e pelo aceite de propostas.
    */
   async activateTrainingPlan(
     user: AuthUser,
@@ -28,18 +52,63 @@ export class PlansService {
     inputSnapshot: unknown,
     aiRunId: string | null = null,
   ): Promise<TrainingPlan> {
-    const row = await this.db.transaction(async (tx) => {
-      const [last] = await tx.select({ version: generatedPlans.version }).from(generatedPlans)
-        .where(and(owned(generatedPlans, user), eq(generatedPlans.type, 'training')))
-        .orderBy(desc(generatedPlans.version)).limit(1);
-      await tx.update(generatedPlans).set({ status: 'archived', updatedAt: new Date() })
-        .where(and(owned(generatedPlans, user), eq(generatedPlans.type, 'training'), eq(generatedPlans.status, 'active')));
-      const [created] = await tx.insert(generatedPlans).values({
-        tenantId: user.tenantId, userId: user.userId, type: 'training', status: 'active', version: (last?.version ?? 0) + 1,
-        inputSnapshot: inputSnapshot ?? {}, content: draft.content, rationale: draft.rationale, aiRunId,
-      }).returning();
-      return created!;
-    });
+    const row = await this.db.transaction(async (tx) => this.activate(tx, user, 'training', draft.content, draft.rationale, inputSnapshot, aiRunId));
     return toTrainingPlan(row);
+  }
+
+  async saveNutritionTargets(user: AuthUser, targets: NutritionTargets, source: NutritionSource, snapshot: Record<string, unknown> = {}): Promise<NutritionTargets> {
+    const row = await this.db.transaction(async (tx) =>
+      this.activate(tx, user, 'nutrition', targets, targets.explanation, { source, ...snapshot }, null));
+    return toNutritionTargets(row)!;
+  }
+
+  /** Metas salvas (sem recalcular). */
+  async currentNutritionTargets(user: AuthUser): Promise<NutritionTargets | null> {
+    return toNutritionTargets(await activePlanRow(this.db, user, 'nutrition'));
+  }
+
+  /**
+   * Metas atuais, recalculando (computeNutritionTargets com progresso/refeições) quando:
+   * não há metas salvas; ou o cálculo adaptativo ficou disponível/precisa de atualização —
+   * respeitando metas definidas pelo coach nos últimos 14 dias.
+   */
+  async refreshNutritionTargets(user: AuthUser, now = new Date()): Promise<NutritionTargets | null> {
+    const interviewRow = await latestInterview(this.db, user);
+    const savedRow = await activePlanRow(this.db, user, 'nutrition');
+    const saved = toNutritionTargets(savedRow);
+    if (!interviewRow) return saved;
+    const source = (savedRow?.inputSnapshot as { source?: string } | null)?.source;
+    const ageDays = savedRow ? (now.getTime() - savedRow.createdAt.getTime()) / 86_400_000 : Infinity;
+    if (saved && source === 'coach' && ageDays < COACH_TARGETS_GRACE_DAYS) return saved;
+
+    const interview = interviewSchema.parse(interviewRow.responses);
+    const [progress, meals] = await Promise.all([
+      loadProgress(this.db, user, { since: daysAgo(60, now) }),
+      loadMeals(this.db, user, { since: daysAgo(35, now) }),
+    ]);
+    const computed = computeNutritionTargets(interview, { progress, meals, now });
+    const shouldSave = !saved
+      || (computed.method === 'adaptive' && (saved.method === 'formula' || ageDays >= ADAPTIVE_REFRESH_DAYS))
+      || (computed.method === 'formula' && saved.method === 'formula' && source !== 'coach'
+        && (computed.energyKcal !== saved.energyKcal || computed.proteinGrams !== saved.proteinGrams));
+    if (!shouldSave) return saved;
+    return this.saveNutritionTargets(user, computed, computed.method === 'adaptive' ? 'adaptive' : saved ? 'generate' : 'onboarding', {
+      interviewVersion: interviewRow.version,
+    });
+  }
+
+  private async activate(
+    tx: DbExecutor, user: AuthUser, type: 'training' | 'nutrition', content: unknown, rationale: string, inputSnapshot: unknown, aiRunId: string | null,
+  ) {
+    const [last] = await tx.select({ version: generatedPlans.version }).from(generatedPlans)
+      .where(and(owned(generatedPlans, user), eq(generatedPlans.type, type)))
+      .orderBy(desc(generatedPlans.version)).limit(1);
+    await tx.update(generatedPlans).set({ status: 'archived', updatedAt: new Date() })
+      .where(and(owned(generatedPlans, user), eq(generatedPlans.type, type), eq(generatedPlans.status, 'active')));
+    const [created] = await tx.insert(generatedPlans).values({
+      tenantId: user.tenantId, userId: user.userId, type, status: 'active', version: (last?.version ?? 0) + 1,
+      inputSnapshot: inputSnapshot ?? {}, content, rationale, aiRunId,
+    }).returning();
+    return created!;
   }
 }

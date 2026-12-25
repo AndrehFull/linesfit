@@ -1,20 +1,176 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { CoachMessage, CoachNote, CoachProposal, DecideProposalResponse } from '@linesfit/contracts';
-import { and, asc, coachMessages, coachNotes, coachProposals, desc, eq, inArray, isNull, lt, type Database, type SQL } from '@linesfit/database';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  interviewSchema, proposalPayloadSchema,
+  type Alert, type CheckIn, type CoachMessage, type CoachNote, type CoachProposal, type CoachTrigger, type DecideProposalResponse,
+  type Meal, type NutritionTargets, type TrainingPlan, type Workout,
+} from '@linesfit/contracts';
+import {
+  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, inArray, isNull, lt, ne, type Database, type SQL,
+} from '@linesfit/database';
+import {
+  applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, generateTrainingPlan, runCoachAgent,
+  type CoachContext, type HistoryInput,
+} from '@linesfit/engine';
+import { AiUsageService } from '../ai/ai-usage.service.js';
+import { LlmRegistry } from '../ai/llm.registry.js';
+import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
+import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
-import { owned } from '../domain/queries.js';
+import { sumTotals } from '../domain/nutrition-math.js';
+import { findUser, latestInterview, owned } from '../domain/queries.js';
+import { HistoryService } from '../history/history.service.js';
+import { PlansService } from '../plans/plans.service.js';
+import { ProfileService } from '../profile/profile.service.js';
+import { CoachToolsFactory } from './coach-tools.factory.js';
 
 export type ProposalStatus = CoachProposal['status'];
 
+export interface CoachRunExtras {
+  userText?: string;
+  event?: { workout?: Workout; meal?: Meal; checkIn?: CheckIn };
+  /** alertas a usar no contexto (ex.: só os novos de uma varredura); padrão = detectAlerts */
+  alerts?: Alert[];
+  now?: Date;
+}
+
+export interface CoachRunOutcome {
+  messages: CoachMessage[];
+  proposals: CoachProposal[];
+  mode: 'llm' | 'offline';
+}
+
+const RECENT_MESSAGES = 12;
+const NO_PROFILE_REPLY = 'Antes de conversarmos, complete sua entrevista inicial: preciso conhecer seu objetivo, rotina e histórico para orientar seus treinos e sua alimentação.';
+
 @Injectable()
 export class CoachService {
-  constructor(@InjectDb() private readonly db: Database) {}
+  private readonly logger = new Logger('Coach');
+
+  constructor(
+    @InjectDb() private readonly db: Database,
+    private readonly config: AppConfig,
+    private readonly history: HistoryService,
+    private readonly tools: CoachToolsFactory,
+    private readonly llm: LlmRegistry,
+    private readonly aiUsage: AiUsageService,
+    private readonly plans: PlansService,
+    private readonly profile: ProfileService,
+  ) {}
+
+  /* ------------------------------------------------------------------ */
+  /* Execução do agente                                                  */
+  /* ------------------------------------------------------------------ */
 
   /**
-   * Página de mensagens anteriores a `before` (ISO ou id de mensagem), em ordem cronológica
-   * (antigas → recentes), para exibir direto no chat.
+   * Executa o coach para um gatilho. Salva mensagem do usuário (user_message), mensagens do coach,
+   * vincula propostas e registra uso em ai_usage_log (também no modo offline).
+   * Retorna null quando o usuário ainda não tem entrevista e o gatilho não é uma mensagem dele.
+   */
+  async run(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras = {}): Promise<CoachRunOutcome | null> {
+    const now = extras.now ?? new Date();
+    await this.expireStaleProposals(user, now);
+    const recent = await this.recentMessages(user);
+
+    const saved: CoachMessage[] = [];
+    if (trigger === 'user_message' && extras.userText) {
+      saved.push(await this.insertMessage(user, { role: 'user', trigger, content: extras.userText, createdAt: now }));
+    }
+
+    const history = await this.history.load(user, { now });
+    if (!history) {
+      if (trigger !== 'user_message') return null;
+      saved.push(await this.insertMessage(user, { role: 'coach', trigger, content: NO_PROFILE_REPLY, createdAt: new Date(now.getTime() + 1) }));
+      return { messages: saved, proposals: [], mode: 'offline' };
+    }
+
+    const context = await this.buildContext(user, trigger, history, recent, extras);
+    const tools = this.tools.create(user, {
+      getMetrics: async () => ({ signals: context.signals, alerts: context.alerts, muscles: computeMuscleStates(history) }),
+    });
+    const llm = this.llm.coach();
+    const result = await runCoachAgent({ context, tools, llm });
+    if (result.error) this.logger.warn(`coach caiu para offline (${trigger}): ${result.error.slice(0, 200)}`);
+
+    const aiRunId = await this.aiUsage.log(user, {
+      task: `coach:${trigger}`, provider: result.provider ?? (result.mode === 'offline' ? 'offline' : null), model: result.model,
+      promptVersion: result.promptVersion, usage: result.usage, latencyMs: result.latencyMs, succeeded: !result.error,
+    });
+
+    if (result.proposalIds.length && aiRunId) {
+      await this.db.update(coachProposals).set({ aiRunId })
+        .where(and(owned(coachProposals, user), inArray(coachProposals.id, result.proposalIds), isNull(coachProposals.aiRunId)));
+    }
+    const base = Math.max(Date.now(), now.getTime() + 1);
+    for (const [i, content] of result.messages.entries()) {
+      const last = i === result.messages.length - 1;
+      saved.push(await this.insertMessage(user, {
+        role: 'coach', trigger, content, createdAt: new Date(base + i),
+        proposalIds: last ? result.proposalIds : [], safety: result.safety, aiRunId,
+      }));
+    }
+    const proposals = result.proposalIds.length
+      ? (await this.db.select().from(coachProposals).where(and(owned(coachProposals, user), inArray(coachProposals.id, result.proposalIds)))
+        .orderBy(asc(coachProposals.createdAt))).map(toCoachProposal)
+      : [];
+    return { messages: saved, proposals, mode: result.mode };
+  }
+
+  private async buildContext(
+    user: AuthUser, trigger: CoachTrigger, history: HistoryInput,
+    recent: CoachContext['recentMessages'], extras: CoachRunExtras,
+  ): Promise<CoachContext> {
+    const today = localDate(user.timezone, history.now);
+    const [me, notes] = await Promise.all([findUser(this.db, user), this.listNotes(user)]);
+    const todayMeals = history.meals.filter((m) => localDate(user.timezone, new Date(m.eatenAt)) === today);
+    const totals = sumTotals(todayMeals);
+    const context: CoachContext = {
+      trigger,
+      now: history.now,
+      timezone: user.timezone,
+      displayName: me?.displayName ?? null,
+      interview: history.interview,
+      activePlan: history.activePlan,
+      signals: computeStatusSignals(history),
+      alerts: extras.alerts ?? detectAlerts(history),
+      notes,
+      recentMessages: recent,
+      todayCheckIn: history.checkIns.find((c) => c.date === today) ?? null,
+      nutritionToday: { targets: history.nutritionTargets, energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
+    };
+    if (extras.userText) context.userText = extras.userText;
+    if (extras.event) context.event = extras.event;
+    return context;
+  }
+
+  private async recentMessages(user: AuthUser): Promise<CoachContext['recentMessages']> {
+    const rows = await this.db.select().from(coachMessages)
+      .where(and(owned(coachMessages, user), ne(coachMessages.role, 'system')))
+      .orderBy(desc(coachMessages.createdAt)).limit(RECENT_MESSAGES);
+    return rows.reverse().map((r) => ({ role: r.role === 'user' ? 'user' as const : 'coach' as const, content: r.content, createdAt: r.createdAt.toISOString() }));
+  }
+
+  private async insertMessage(user: AuthUser, m: {
+    role: 'user' | 'coach' | 'system'; trigger: CoachTrigger; content: string; createdAt: Date;
+    proposalIds?: string[]; safety?: CoachMessage['safety']; aiRunId?: string | null;
+  }): Promise<CoachMessage> {
+    const [row] = await this.db.insert(coachMessages).values({
+      tenantId: user.tenantId, userId: user.userId, role: m.role, trigger: m.trigger, content: m.content,
+      proposalIds: m.proposalIds ?? [], safety: m.safety ?? null, aiRunId: m.aiRunId ?? null,
+      createdAt: m.createdAt, updatedAt: m.createdAt,
+      // mensagens do próprio usuário já nascem lidas
+      readAt: m.role === 'user' ? m.createdAt : null,
+    }).returning();
+    return toCoachMessage(row!);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Leitura                                                             */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Página de mensagens anteriores a `before` (ISO ou id de mensagem), em ordem cronológica.
    */
   async listMessages(user: AuthUser, q: { limit: number; before?: string | undefined }): Promise<CoachMessage[]> {
     const conditions: SQL[] = [owned(coachMessages, user)];
@@ -25,6 +181,24 @@ export class CoachService {
     const rows = await this.db.select().from(coachMessages).where(and(...conditions))
       .orderBy(desc(coachMessages.createdAt), desc(coachMessages.id)).limit(q.limit);
     return rows.reverse().map(toCoachMessage);
+  }
+
+  async latestCoachMessage(user: AuthUser): Promise<CoachMessage | null> {
+    const [row] = await this.db.select().from(coachMessages)
+      .where(and(owned(coachMessages, user), eq(coachMessages.role, 'coach')))
+      .orderBy(desc(coachMessages.createdAt)).limit(1);
+    return row ? toCoachMessage(row) : null;
+  }
+
+  async counters(user: AuthUser, now = new Date()): Promise<{ unread: number; pendingProposals: number }> {
+    await this.expireStaleProposals(user, now);
+    const [[unread], [pending]] = await Promise.all([
+      this.db.select({ n: count() }).from(coachMessages)
+        .where(and(owned(coachMessages, user), ne(coachMessages.role, 'user'), isNull(coachMessages.readAt))),
+      this.db.select({ n: count() }).from(coachProposals)
+        .where(and(owned(coachProposals, user), eq(coachProposals.status, 'pending'))),
+    ]);
+    return { unread: Number(unread?.n ?? 0), pendingProposals: Number(pending?.n ?? 0) };
   }
 
   private async resolveCursor(user: AuthUser, before: string): Promise<Date | null> {
@@ -46,23 +220,105 @@ export class CoachService {
     return { updated: rows.length };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Propostas                                                           */
+  /* ------------------------------------------------------------------ */
+
+  /** Propostas pendentes há mais de PROPOSAL_EXPIRY_DAYS (14) viram `expired`. */
+  async expireStaleProposals(user: AuthUser, now = new Date()): Promise<number> {
+    const rows = await this.db.update(coachProposals).set({ status: 'expired', decidedAt: now, updatedAt: now })
+      .where(and(owned(coachProposals, user), eq(coachProposals.status, 'pending'),
+        lt(coachProposals.createdAt, daysAgo(this.config.proposalExpiryDays, now))))
+      .returning({ id: coachProposals.id });
+    return rows.length;
+  }
+
   async listProposals(user: AuthUser, status?: ProposalStatus): Promise<CoachProposal[]> {
+    await this.expireStaleProposals(user);
     const conditions: SQL[] = [owned(coachProposals, user)];
     if (status) conditions.push(eq(coachProposals.status, status));
     const rows = await this.db.select().from(coachProposals).where(and(...conditions)).orderBy(desc(coachProposals.createdAt));
     return rows.map(toCoachProposal);
   }
 
-  async rejectProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
+  private async pendingProposal(user: AuthUser, id: string) {
+    await this.expireStaleProposals(user);
     const [current] = await this.db.select().from(coachProposals).where(and(owned(coachProposals, user), eq(coachProposals.id, id))).limit(1);
     if (!current) throw new NotFoundException('Proposta não encontrada.');
-    if (current.status !== 'pending') throw new ConflictException('Esta proposta já foi decidida.');
+    if (current.status !== 'pending') {
+      throw new ConflictException(current.status === 'expired' ? 'Esta proposta expirou.' : 'Esta proposta já foi decidida.');
+    }
+    return current;
+  }
+
+  private async decide(user: AuthUser, id: string, status: 'accepted' | 'rejected', appliedPlanId: string | null = null) {
     const now = new Date();
-    const [row] = await this.db.update(coachProposals).set({ status: 'rejected', decidedAt: now, updatedAt: now })
+    const [row] = await this.db.update(coachProposals).set({ status, decidedAt: now, updatedAt: now, appliedPlanId })
       .where(and(owned(coachProposals, user), eq(coachProposals.id, id), eq(coachProposals.status, 'pending'))).returning();
     if (!row) throw new ConflictException('Esta proposta já foi decidida.');
-    return { proposal: toCoachProposal(row), plan: null, targets: null };
+    return toCoachProposal(row);
   }
+
+  async rejectProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
+    await this.pendingProposal(user, id);
+    return { proposal: await this.decide(user, id, 'rejected'), plan: null, targets: null };
+  }
+
+  /**
+   * Aceita e aplica a proposta:
+   * - swap_exercise / adjust_volume / deload → applyProposalToPlan sobre o plano ativo (nova versão; deload mantém os exercícios);
+   * - new_block → generateTrainingPlan(interview, { previous }) (variações novas);
+   * - reduce_days → nova versão da entrevista com daysPerWeek e plano regenerado;
+   * - nutrition_target → novas metas (energia/proteína; carbo recalculado);
+   * - none/other → só registra o aceite.
+   */
+  async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
+    const current = await this.pendingProposal(user, id);
+    const payload = proposalPayloadSchema.parse(current.payload);
+    let plan: TrainingPlan | null = null;
+    let targets: NutritionTargets | null = null;
+    const snapshot = { source: 'proposal', proposalId: current.id, payload };
+
+    if (payload.type === 'nutrition_target') {
+      targets = await this.applyNutritionTarget(user, payload.energyKcal, payload.proteinGrams, current.title);
+    } else if (payload.type !== 'none') {
+      const active = await this.plans.active(user);
+      if (!active) throw new ConflictException('Não há plano de treino ativo para aplicar a proposta.');
+      const interviewRow = await latestInterview(this.db, user);
+      if (!interviewRow) throw new ConflictException('Complete a entrevista antes de aceitar propostas.');
+      let interview = interviewSchema.parse(interviewRow.responses);
+
+      if (payload.type === 'new_block') {
+        plan = await this.plans.activateTrainingPlan(user, generateTrainingPlan(interview, { previous: active.content }), snapshot);
+      } else if (payload.type === 'reduce_days') {
+        interview = { ...interview, daysPerWeek: payload.daysPerWeek };
+        await this.profile.put(user, interview);
+        plan = await this.plans.activateTrainingPlan(user, generateTrainingPlan(interview), snapshot);
+      } else {
+        const content = applyProposalToPlan(active.content, payload, interview);
+        const rationale = `${active.rationale}\n\nAjuste aceito: ${current.title}. ${current.rationale}`.slice(0, 4000);
+        plan = await this.plans.activateTrainingPlan(user, { content, rationale }, snapshot);
+      }
+    }
+    const proposal = await this.decide(user, id, 'accepted', plan?.id ?? null);
+    return { proposal, plan, targets };
+  }
+
+  private async applyNutritionTarget(user: AuthUser, energyKcal: number, proteinGrams: number, title: string): Promise<NutritionTargets> {
+    const base = await this.plans.refreshNutritionTargets(user);
+    const fatGrams = base?.fatGrams ?? Math.round((energyKcal * 0.25) / 9);
+    const carbohydrateGrams = Math.max(0, Math.round((energyKcal - proteinGrams * 4 - fatGrams * 9) / 4));
+    return this.plans.saveNutritionTargets(user, {
+      energyKcal, proteinGrams, fatGrams, carbohydrateGrams,
+      tdeeKcal: base?.tdeeKcal ?? energyKcal,
+      method: base?.method ?? 'formula',
+      explanation: `Meta ajustada pelo coach (${title}). ${base?.explanation ?? ''}`.trim().slice(0, 1000),
+    }, 'coach');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Memória                                                             */
+  /* ------------------------------------------------------------------ */
 
   async listNotes(user: AuthUser): Promise<CoachNote[]> {
     const rows = await this.db.select().from(coachNotes).where(owned(coachNotes, user)).orderBy(asc(coachNotes.createdAt));
