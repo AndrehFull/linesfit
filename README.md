@@ -16,6 +16,7 @@ PWA pessoal de treino, evolução física e alimentação assistida por IA.
 - [Privacidade e segurança](docs/06-privacidade-e-seguranca.md)
 - [Roadmap e validação do negócio](docs/07-roadmap.md)
 - [Coach agêntico, holograma e V1 executável](docs/08-coach-agentico.md)
+- [Avaliação do coach](docs/09-avaliacao-coach.md)
 
 ## Princípios
 
@@ -25,8 +26,51 @@ PWA pessoal de treino, evolução física e alimentação assistida por IA.
 4. Uma ação primária clara por tela.
 5. O V1 deve provar recorrência de uso antes de provar monetização.
 
-## Estado inicial
+## Como rodar
 
-O repositório contém o início do monorepo, uma primeira tela, API com health check, contratos compartilhados e schema Drizzle multi-tenant.
+Requisitos: Node 22+ e Docker.
 
+```bash
+npm install
+cp .env.example .env      # só na primeira vez
+npm run db:up             # Postgres na porta 5434
+npm run db:migrate
+npm run dev               # API em :3333, web em :3000
+```
 
+Abra http://localhost:3000, crie a conta e faça o onboarding.
+
+Se a porta 3000 estiver ocupada, rode `npm run dev:api` e `npm run dev -w @linesfit/web -- -p 3001` em terminais separados e ponha `WEB_ORIGIN=http://localhost:3001` no `.env`.
+
+### Ligar a IA
+
+Sem chave, o coach roda em modo **offline** (regras e textos prontos) e a análise de refeição por foto fica indisponível. Para ligar os modelos, preencha no `.env`:
+
+```bash
+OPENROUTER_API_KEY=sua-chave
+```
+
+Os modelos são configuráveis em `OPENROUTER_MODEL_COACH` (precisa de tool calling) e `OPENROUTER_MODEL_VISION` (precisa de visão). Antes de enviar fotos ou relatos de saúde, restrinja a conta do OpenRouter a provedores que não retêm dados.
+
+O briefing diário (7h), a revisão semanal (domingo, 20h) e a varredura de alertas só rodam com a API ligada.
+
+## Testes
+
+| Comando | O que cobre |
+|---|---|
+| `npm test` | engine (inclui 10 cenários simulados do coach), API contra Postgres real e web |
+| `npm run typecheck` | todos os pacotes |
+| `npm run e2e -w @linesfit/web` | fluxo completo no Chrome, com web e API já rodando |
+| `npm run eval:llm -w @linesfit/engine` | cenários do coach contra o modelo real (gasta créditos) |
+
+Os testes da API usam o banco `linesfit_test`; crie-o uma vez com `docker compose exec postgres createdb -U linesfit linesfit_test`.
+
+## Organização
+
+```text
+packages/contracts   schemas zod da API (tipos compartilhados)
+packages/database    schema Drizzle e migrações
+packages/engine      métricas, regras, alimentos, segurança e agente do coach
+apps/api             NestJS: auth, domínio, coach e agendador
+apps/web             Next.js: telas, holograma e PWA
+```

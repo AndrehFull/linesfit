@@ -258,6 +258,11 @@
 .holo__legend { position: absolute; z-index: 2; left: var(--s-3); right: var(--s-3); bottom: var(--s-3); display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); font-family: var(--font-mono); font-size: var(--fs-12); pointer-events: none; }
 .holo__legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .holo__legend-item i { width: 14px; height: 2px; border-radius: 2px; box-shadow: 0 0 6px currentColor; }
+.holo__legend-item b { font-weight: 500; }
+.holo__legend-item b.holo__legend-alert { color: var(--red); text-shadow: 0 0 8px rgba(255, 92, 122, 0.6); }
+.holo__legend-item--empty { opacity: 0.45; }
+.holo__legend-item--empty i { height: 0; border-top: 1px dashed; box-shadow: none; }
+.holo__legend-item small { font-size: 10px; color: var(--text-3); }
 .holo__loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s-3); }
 .holo__loading-body { width: 70px; height: 220px; border-radius: 35px 35px 20px 20px; border: 1px solid rgba(var(--cyan-rgb), 0.35); background: linear-gradient(180deg, rgba(var(--cyan-rgb), 0.12), transparent); animation: breathe 1.8s infinite; }
 .holo__compare { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--s-1); }

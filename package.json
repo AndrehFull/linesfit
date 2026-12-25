@@ -19,7 +19,8 @@
     "db:generate": "npm run db:generate --workspace @linesfit/database",
     "db:migrate": "npm run db:migrate --workspace @linesfit/database",
     "db:migrate:test": "npm run db:migrate:test --workspace @linesfit/database",
-    "db:studio": "npm run db:studio --workspace @linesfit/database"
+    "db:studio": "npm run db:studio --workspace @linesfit/database",
+    "test": "npm run test --workspaces --if-present"
   },
   "engines": {
     "node": ">=22"

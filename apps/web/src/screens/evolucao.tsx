@@ -5,13 +5,14 @@ import type { BodyInsights, Measurements, MetricLine, MuscleGroup, ProgressEntry
 import { useApi, useMutation } from '@/lib/api/hooks';
 import { formatCm, formatDelta, formatKg, formatNumber, formatRelative, formatShortDate, localIsoDate } from '@/lib/format';
 import { MUSCLE_LABEL, MUSCLE_STATE_LABEL } from '@/lib/labels';
-import { lineVisual, muscleVisual } from '@/lib/muscles';
+import { muscleVisual } from '@/lib/muscles';
 import { useToast } from '@/components/ui/Toast';
 import { Button, Card, CardHead, EmptyState, ErrorState, PageHead, Skeleton, StatusPill } from '@/components/ui/primitives';
 import { Sparkline, WeightChart } from '@/components/ui/charts';
 import { DecimalField } from '@/components/ui/inputs';
 import { Sheet } from '@/components/ui/Sheet';
 import { Hologram } from '@/components/hologram/Hologram';
+import { helixLook } from '@/components/hologram/looks';
 import { Icon } from '@/components/ui/Icon';
 import { friendlyError } from '@/lib/api/errors';
 
@@ -161,7 +162,7 @@ function LinesCard({ lines }: { lines: MetricLine[] }) {
       <CardHead eyebrow="Linhas do holograma" title="Métricas" sub="Cada esfera é um registro real. Sem dado, sem linha." />
       <ul className="list">
         {lines.map((l) => {
-          const v = lineVisual(l);
+          const v = helixLook(l); // mesma cor da hélice e da legenda do holograma
           const last = l.points[l.points.length - 1];
           return (
             <li key={l.id} className="list__item">

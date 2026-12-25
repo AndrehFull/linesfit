@@ -7,7 +7,8 @@ import { MUSCLE_GROUPS } from '@linesfit/contracts';
 import { deriveProportions, lerpProportions, lerpSnapshot } from '@/lib/body-proportions';
 import { formatKg, formatShortDate } from '@/lib/format';
 import { MUSCLE_LABEL, MUSCLE_STATE_LABEL } from '@/lib/labels';
-import { lineVisual, musclesSummary, muscleVisual } from '@/lib/muscles';
+import { musclesSummary, muscleVisual } from '@/lib/muscles';
+import { helixLook } from './looks';
 import { Hologram2D } from './Hologram2D';
 
 const HologramCanvas = dynamic(() => import('./HologramCanvas'), {
@@ -112,10 +113,13 @@ export function Hologram({ insights, selected, onSelect }: { insights: BodyInsig
         {stage}
         <div className="holo__legend" aria-hidden="true">
           {insights.lines.map((l) => {
-            const v = lineVisual(l);
+            const v = helixLook(l);
+            const arrow = l.trend === 'up' ? '↑' : l.trend === 'down' ? '↓' : l.trend === 'flat' ? '→' : '';
             return (
-              <span key={l.id} className="holo__legend-item" style={{ color: v.color, opacity: l.points.length ? 1 : 0.4 }}>
-                <i style={{ background: v.color }} />{l.label}{l.trend === 'up' ? ' ↑' : l.trend === 'down' ? ' ↓' : l.trend === 'flat' ? ' →' : ''}
+              <span key={l.id} className={`holo__legend-item${v.visible ? '' : ' holo__legend-item--empty'}`} style={{ color: v.color }}>
+                <i style={{ background: v.visible ? v.color : 'transparent', borderColor: v.color }} />{l.label}
+                {arrow ? <b className={v.alert ? 'holo__legend-alert' : undefined}>{arrow}</b> : null}
+                {!v.visible ? <small>sem dados</small> : null}
               </span>
             );
           })}

@@ -88,7 +88,7 @@ describe.skipIf(!BASE)('API real: fluxo completo', () => {
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const nd = await api.nutritionDay(date);
     expect(nd.meals.some((m) => m.id === meal.id)).toBe(true);
-    const img = Buffer.alloc(2000, 7).toString('base64');
+    const img = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1997, 7)]).toString('base64'); // assinatura JPEG
     const denied = await api.analyzeMeal({ imageBase64: img, mimeType: 'image/jpeg', hint: '' }).catch((e: unknown) => e);
     expect(denied).toBeInstanceOf(ApiError);
     expect((denied as ApiError).status).toBe(403);
