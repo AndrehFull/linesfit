@@ -15,6 +15,7 @@ PWA pessoal de treino, evolução física e alimentação assistida por IA.
 - [IA, contratos e validação](docs/05-ia-e-validacao.md)
 - [Privacidade e segurança](docs/06-privacidade-e-seguranca.md)
 - [Roadmap e validação do negócio](docs/07-roadmap.md)
+- [Coach agêntico, holograma e V1 executável](docs/08-coach-agentico.md)
 
 ## Princípios
 

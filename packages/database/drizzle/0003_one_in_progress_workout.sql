@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "workouts_one_in_progress_uidx" ON "workouts" USING btree ("user_id") WHERE "workouts"."status" = 'in_progress';

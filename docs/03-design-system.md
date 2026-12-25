@@ -1,5 +1,7 @@
 # Experiência e design
 
+> **Atualização 25/12/2026:** a paleta clara foi substituída pela direção escura high tech com holograma descrita em [08-coach-agentico §7–8](08-coach-agentico.md). Os princípios de hierarquia, toque e "linha = dado real" continuam valendo.
+
 ## Direção
 
 O LinesFit deve ter a calma, a hierarquia e a precisão tátil associadas a bons apps nativos em SwiftUI, mas com identidade própria. Isso significa conteúdo primeiro, navegação previsível, controles familiares, tipografia muito bem ajustada e movimento funcional. Não significa copiar componentes, ícones ou telas da Apple.

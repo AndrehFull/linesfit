@@ -78,7 +78,9 @@ Critérios indicativos para avançar:
 
 - LinesFit é marca independente.
 - Sem vídeo automático no V1.
-- Sem avatar 3D no V1.
+- ~~Sem avatar 3D no V1.~~ Revisto em 25/12/2026: holograma 3D procedural do corpo, dirigido por medidas reais (ver doc 08).
+- Coach de IA agêntico e contínuo entra no V1 (ver doc 08).
+- Gateway de modelos: OpenRouter.
 - Sem paywall durante a validação pessoal.
 
 ## Riscos principais

@@ -12,11 +12,13 @@
     "dev:api": "npm run dev --workspace @linesfit/api",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:api": "npm test --workspace @linesfit/api",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f postgres",
     "db:generate": "npm run db:generate --workspace @linesfit/database",
     "db:migrate": "npm run db:migrate --workspace @linesfit/database",
+    "db:migrate:test": "npm run db:migrate:test --workspace @linesfit/database",
     "db:studio": "npm run db:studio --workspace @linesfit/database"
   },
   "engines": {

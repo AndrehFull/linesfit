@@ -2,11 +2,14 @@
   "name": "@linesfit/api",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "nest start --watch",
-    "build": "nest build",
-    "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit"
+    "dev": "node --enable-source-maps --import ./scripts/register.mjs --watch --watch-preserve-output --watch-path=./src --watch-path=../../packages/contracts/src --watch-path=../../packages/database/src --watch-path=../../packages/engine/src src/main.ts",
+    "start": "node --enable-source-maps --import ./scripts/register.mjs src/main.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@linesfit/contracts": "*",
@@ -18,7 +21,8 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.4.2",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.24",

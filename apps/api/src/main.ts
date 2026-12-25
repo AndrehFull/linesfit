@@ -1,13 +1,13 @@
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module.js';
+import { config as loadEnv } from 'dotenv';
+import { fileURLToPath } from 'node:url';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  const port = Number(process.env.API_PORT ?? 3333);
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000', credentials: true });
-  app.setGlobalPrefix('v1');
-  await app.listen(port, '0.0.0.0');
-}
+loadEnv({ path: fileURLToPath(new URL('../../../.env', import.meta.url)), quiet: true });
 
-void bootstrap();
+const { createApp } = await import('./app.factory.js');
+const { AppConfig } = await import('./config/app-config.js');
+
+const app = await createApp();
+const config = app.get(AppConfig);
+await app.listen(config.port, '0.0.0.0');
+console.log(`[linesfit-api] ouvindo em http://localhost:${config.port}/v1 (${config.nodeEnv})`);

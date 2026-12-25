@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/schema.ts",
+    "./migrate": "./src/migrate.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate:test": "DATABASE_URL=${TEST_DATABASE_URL:-postgresql://linesfit:linesfit_local@localhost:5434/linesfit_test} drizzle-kit migrate"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

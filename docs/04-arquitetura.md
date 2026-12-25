@@ -5,10 +5,10 @@
 - **Frontend:** Next.js, TypeScript e PWA.
 - **API:** NestJS.
 - **Banco:** PostgreSQL com Drizzle ORM.
-- **IA:** LiteLLM apontando para modelos multimodais avaliados empiricamente.
+- **IA:** OpenRouter atrás de um gateway interno (`LlmClient` em `packages/engine`), com modo offline determinístico quando não há chave. Ver [08-coach-agentico](08-coach-agentico.md).
 - **Objetos:** Cloudflare R2 com criptografia e URLs assinadas curtas.
 - **Infra:** VPS própria com Docker Swarm.
-- **V1:** processamento síncrono, sem BullMQ.
+- **V1:** processamento síncrono, sem BullMQ; tarefas periódicas do coach via `@nestjs/schedule`.
 
 ## Organização sugerida
 
@@ -74,7 +74,7 @@ Mesmo com um único usuário no início:
 1. API autentica e valida consentimento.
 2. Upload é enviado a uma área temporária com chave opaca.
 3. API valida tipo, tamanho e metadados permitidos.
-4. LiteLLM chama o modelo com timeout e contrato estruturado.
+4. O gateway (OpenRouter) chama o modelo com timeout e contrato estruturado.
 5. Resposta passa por validação de schema e regras de segurança.
 6. API salva resultado e log de uso.
 7. Foto temporária é removida, salvo opt-in explícito de histórico.
