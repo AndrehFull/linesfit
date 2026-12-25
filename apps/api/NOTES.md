@@ -28,7 +28,7 @@ inclusive `@linesfit/contracts`/`database`/`engine`. `dev` = `node --watch`; `st
 | Var | Padrão | Uso |
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | sem ela, coach e foto rodam **offline** |
-| `OPENROUTER_MODEL_COACH` | `anthropic/claude-sonnet-4.5` | modelo do coach (precisa tool calling) |
+| `OPENROUTER_MODEL_COACH` | `anthropic/claude-sonnet-5.6` | modelo do coach (precisa tool calling) |
 | `OPENROUTER_MODEL_VISION` | = modelo do coach | análise de refeição por foto |
 | `OPENROUTER_BASE_URL`, `OPENROUTER_TIMEOUT_MS` | engine | override do gateway |
 | `SCHEDULER_ENABLED` | `true` (`false` em test) | liga o job horário |

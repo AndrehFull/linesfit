@@ -19,7 +19,7 @@ const envSchema = z.object({
   PROPOSAL_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
 
-export const DEFAULT_COACH_MODEL = 'anthropic/claude-sonnet-4.5';
+export const DEFAULT_COACH_MODEL = 'anthropic/claude-sonnet-5.6';
 
 
 /** Configuração tipada lida do ambiente (uma vez, no boot). */
