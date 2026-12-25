@@ -7,7 +7,7 @@ O repositório e a imagem precisam ser públicos: o app consulta a última relea
 ## Primeira instalação
 
 1. Publique a primeira versão (veja "Lançar uma versão") e, no GitHub, confira em **Packages → linesfit** se a imagem está pública.
-2. Na Cloudflare, em **Zero Trust → Networks → Tunnels**, crie um túnel, copie o token e adicione um hostname (ex.: `fit.seudominio.com`) apontando para `http://web:3000`.
+2. Na Cloudflare, em **Zero Trust → Networks → Tunnels**, crie um túnel, copie o token e adicione um hostname (ex.: `fit.seudominio.com`) apontando para `http://linesfit-web:3000`. Já tem um túnel na VPS? Veja "Usar um túnel que já existe".
 3. Na VPS:
 
 ```bash
@@ -25,6 +25,17 @@ docker compose up -d --wait
 ```
 
 4. Abra o endereço e crie sua conta **logo em seguida**: a primeira conta é a dona da instalação e, depois dela, o cadastro fecha. Para trazer os dados do computador, faça a seção abaixo em vez de criar a conta.
+
+## Usar um túnel que já existe
+
+No `.env`, tire `COMPOSE_PROFILES` e `TUNNEL_TOKEN` e use:
+
+```bash
+COMPOSE_FILE=compose.prod.yaml:compose.shared-network.yaml
+SHARED_NETWORK=nome_da_rede_do_tunel
+```
+
+Só o site entra nessa rede. Se ela for overlay do Swarm, precisa aceitar contêineres avulsos: `docker network inspect -f '{{.Attachable}}' NOME` deve responder `true`. No túnel, aponte o hostname para `http://linesfit-web:3000`.
 
 ## Trazer os dados do computador
 

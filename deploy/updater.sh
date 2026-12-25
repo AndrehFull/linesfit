@@ -3,7 +3,8 @@
 DIR=/updates
 IMAGE="${LINESFIT_IMAGE:-ghcr.io/andrehfull/linesfit}:${LINESFIT_VERSION:-latest}"
 PREVIOUS=linesfit:previous
-swap() { docker compose --project-directory /project -f /project/compose.prod.yaml up -d --no-deps --wait --wait-timeout 180 api web; }
+cd /project || exit 1
+swap() { docker compose up -d --no-deps --wait --wait-timeout 180 api linesfit-web; }
 status() { printf '{"phase":"%s","at":"%s"}' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DIR/status.tmp" && mv "$DIR/status.tmp" "$DIR/status.json"; echo "atualização: $1"; }
 
 chown 1000:1000 "$DIR"

@@ -55,7 +55,8 @@ services:
       start_period: 40s
       retries: 6
 
-  web:
+  # nome único: em rede compartilhada, "web" poderia receber tráfego de outro projeto
+  linesfit-web:
     <<: *app
     container_name: linesfit-web
     working_dir: /web/apps/web
@@ -72,7 +73,7 @@ services:
       retries: 6
 
   # Botão "Atualizar agora". Controla o Docker (equivale a root), por isso não abre porta nenhuma e não
-  # recebe parâmetros: só enxerga um arquivo de pedido e só mexe em api e web deste projeto.
+  # recebe parâmetros: só enxerga um arquivo de pedido e só mexe na API e no site deste projeto.
   updater:
     image: docker:29-cli
     container_name: linesfit-updater
@@ -82,6 +83,8 @@ services:
     environment:
       LINESFIT_IMAGE: ${LINESFIT_IMAGE:-ghcr.io/andrehfull/linesfit}
       LINESFIT_VERSION: ${LINESFIT_VERSION:-latest}
+      # os mesmos arquivos da instalação, para a troca não perder a rede compartilhada
+      COMPOSE_FILE: ${COMPOSE_FILE:-compose.prod.yaml}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/project:ro
@@ -89,7 +92,7 @@ services:
     mem_limit: 128m
     logging: *logs
 
-  # Cloudflare Tunnel: HTTPS sem abrir portas. Aponte o hostname para http://web:3000
+  # Cloudflare Tunnel: HTTPS sem abrir portas. Aponte o hostname para http://linesfit-web:3000
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: linesfit-tunnel

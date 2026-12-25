@@ -10,8 +10,9 @@ COPY packages/database/package.json packages/database/
 COPY packages/engine/package.json packages/engine/
 RUN npm ci
 COPY . .
-# O navegador fala só com o site; ele repassa /v1 para a API pela rede interna.
-RUN NEXT_PUBLIC_API_URL=/ API_INTERNAL_URL=http://api:3333 npm run build -w @linesfit/web
+# O navegador fala só com o site; ele repassa /v1 para a API pela rede interna. O nome do contêiner é único:
+# "api" poderia cair no serviço de outro projeto quando o site está numa rede compartilhada.
+RUN NEXT_PUBLIC_API_URL=/ API_INTERNAL_URL=http://linesfit-api:3333 npm run build -w @linesfit/web
 
 FROM node:22-alpine AS runtime
 WORKDIR /app

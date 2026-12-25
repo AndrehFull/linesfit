@@ -1,0 +1,13 @@
+# Opcional: usar um túnel ou proxy que já existe no servidor. Só o site entra na rede dele;
+# API e banco continuam na rede interna do LinesFit. No .env:
+#   COMPOSE_FILE=compose.prod.yaml:compose.shared-network.yaml
+#   SHARED_NETWORK=nome_da_rede      (rede overlay do Swarm precisa ser "attachable")
+# e aponte o hostname para http://linesfit-web:3000
+services:
+  linesfit-web:
+    networks: [default, shared]
+
+networks:
+  shared:
+    external: true
+    name: ${SHARED_NETWORK:?defina SHARED_NETWORK no .env}
