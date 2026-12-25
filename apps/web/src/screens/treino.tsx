@@ -7,12 +7,13 @@ import type { CoachMessage, LogSetRequest, PlanExercise, Workout } from '@linesf
 import { getApi } from '@/lib/api';
 import { invalidate, mutateCache, revalidateSoon, useApi } from '@/lib/api/hooks';
 import { friendlyError } from '@/lib/api/errors';
-import { formatKg, formatNumber, formatRepRange, formatRest, formatClock } from '@/lib/format';
+import { formatKg, formatNumber, formatRepRange, formatRest, formatClock, localIsoDate } from '@/lib/format';
 import { Markdown } from '@/lib/markdown';
 import { useToast } from '@/components/ui/Toast';
 import { Button, ButtonLink, Card, EmptyState, ErrorState, Skeleton, cx } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/Sheet';
 import { Icon } from '@/components/ui/Icon';
+import { CardioRow } from '@/components/activity/Activity';
 import { SetLogger } from '@/components/workout/SetLogger';
 import { RestTimer } from '@/components/workout/RestTimer';
 
@@ -274,6 +275,8 @@ function WorkoutDone({ workout: w }: { workout: Workout }) {
     const since = w.completedAt ?? w.startedAt;
     return [...(msgs ?? [])].reverse().find((m) => m.role === 'coach' && new Date(m.createdAt).getTime() >= new Date(since).getTime() - 5000 && (m.trigger === 'post_workout' || m.trigger === 'alert'));
   }, [msgs, w.completedAt, w.startedAt]);
+  const { data: today } = useApi('today', (api) => api.today());
+  const cardio = w.completedAt && localIsoDate(new Date(w.completedAt)) === localIsoDate() ? today?.nextWorkout?.cardio : null;
   const volume = w.sets.reduce((a, s) => a + (s.loadKg ?? 0) * (s.repetitions ?? 0), 0);
   const mins = w.completedAt ? Math.round((new Date(w.completedAt).getTime() - new Date(w.startedAt).getTime()) / 60000) : null;
   const byEx = w.plannedExercises.map((pe: PlanExercise) => ({ pe, sets: w.sets.filter((s) => s.exerciseId === pe.exerciseId) }));
@@ -298,6 +301,7 @@ function WorkoutDone({ workout: w }: { workout: Workout }) {
         </div>
         {reply ? <Markdown source={reply.content} /> : loading ? <Skeleton height={60} /> : <p className="small muted">O coach está analisando sua sessão. A resposta aparece na conversa em instantes.</p>}
       </Card>
+      {cardio ? <Card className="reveal reveal-3"><CardioRow cardio={cardio} /></Card> : null}
       <Card className="reveal reveal-4">
         <h2 className="card__title" style={{ marginBottom: 8 }}>Resumo</h2>
         {byEx.every((x) => !x.sets.length) ? <EmptyState icon="dumbbell" title="Nenhuma série registrada" /> : (

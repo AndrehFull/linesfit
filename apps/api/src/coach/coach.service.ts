@@ -8,7 +8,7 @@ import {
   and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, ne, type Database, type SQL,
 } from '@linesfit/database';
 import {
-  applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent,
+  activityBonusKcal, applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent, withActivityBonus,
   type CoachContext, type HistoryInput,
 } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
@@ -22,6 +22,8 @@ import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.
 import { sumTotals } from '../domain/nutrition-math.js';
 import { findUser, latestInterview, loadProgress, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
+import { ActivitiesService } from '../activities/activities.module.js';
+import { cardioFor } from '../activities/cardio.js';
 import { HistoryService } from '../history/history.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { ProfileService } from '../profile/profile.service.js';
@@ -70,6 +72,7 @@ export class CoachService {
     private readonly aiUsage: AiUsageService,
     private readonly plans: PlansService,
     private readonly profile: ProfileService,
+    private readonly activities: ActivitiesService,
   ) {}
 
   /* ------------------------------------------------------------------ */
@@ -168,7 +171,9 @@ export class CoachService {
       recentProposals,
       recentMessages: recent,
       todayCheckIn: history.checkIns.find((c) => c.date === today) ?? null,
-      nutritionToday: { targets: history.nutritionTargets, energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
+      nutritionToday: { targets: history.nutritionTargets && withActivityBonus(history.nutritionTargets, activityBonusKcal(history.activities ?? [], today)), energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
+      activities: (history.activities ?? []).slice(0, 12),
+      cardioToday: cardioFor(history),
     };
     if (extras.userText) context.userText = extras.userText;
     if (extras.event) context.event = extras.event;
@@ -306,6 +311,7 @@ export class CoachService {
    * - new_block → generateTrainingPlan(interview, { previous }) (variações novas);
    * - reduce_days → nova versão da entrevista com daysPerWeek e plano regenerado;
    * - nutrition_target → novas metas (energia/proteína; carbo recalculado);
+   * - log_activity → registra a atividade que o usuário contou;
    * - none/other → só registra o aceite.
    */
   async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
@@ -346,6 +352,9 @@ export class CoachService {
 
     if (payload.type === 'nutrition_target') {
       targets = await this.applyNutritionTarget(user, payload.energyKcal, payload.proteinGrams, current.title);
+    } else if (payload.type === 'log_activity') {
+      const { type: _type, ...activity } = payload;
+      await this.activities.create(user, activity);
     } else if (payload.type !== 'none') {
       const active = await this.plans.active(user);
       if (!active) throw new ConflictException('Não há plano de treino ativo para aplicar a proposta.');

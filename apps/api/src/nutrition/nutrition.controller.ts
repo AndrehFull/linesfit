@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import {
-  analyzeMealRequestSchema, createMealRequestSchema, describeMealRequestSchema, isoDate, mealAnalysisSchema, nutritionDaySchema, nutritionMenuSchema,
-  type AnalyzeMealRequest, type CreateMealRequest, type DescribeMealRequest, type Food, type Meal, type MealAnalysis, type NutritionDay, type NutritionMenu,
+  analyzeMealRequestSchema, createMealRequestSchema, describeMealRequestSchema, isoDate, mealAnalysisSchema, nutritionDaySchema, nutritionMenuSchema, nutritionWeekSchema,
+  type AnalyzeMealRequest, type CreateMealRequest, type DescribeMealRequest, type Food, type Meal, type MealAnalysis, type NutritionDay, type NutritionMenu, type NutritionWeek,
 } from '@linesfit/contracts';
 import { EngineGateway } from '../engine/engine.gateway.js';
 import type { Response } from 'express';
@@ -44,6 +44,11 @@ export class NutritionController {
   @Get('nutrition/menu')
   async menu(@CurrentUser() user: AuthUser): Promise<NutritionMenu> {
     return nutritionMenuSchema.parse(await this.menus.menu(user));
+  }
+
+  @Get('nutrition/week')
+  async week(@CurrentUser() user: AuthUser): Promise<NutritionWeek> {
+    return nutritionWeekSchema.parse(await this.menus.week(user));
   }
 
   @Delete('meals/:id')

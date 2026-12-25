@@ -144,6 +144,16 @@ export const progressEntries = pgTable('progress_entries', {
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(), weightKg: real('weight_kg'), measurements: jsonb('measurements'), notes: text('notes'), ...timestamps,
 }, (table) => [index('progress_entries_user_recorded_idx').on(table.userId, table.recordedAt)]);
 
+/** Cardio e outras atividades fora do treino de força. */
+export const activities = pgTable('activities', {
+  id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** dia local do usuário (fuso users.timezone) */
+  date: date('date', { mode: 'string' }).notNull(),
+  kind: text('kind').notNull(), minutes: integer('minutes').notNull(), distanceKm: real('distance_km'), intensity: text('intensity').notNull(),
+  energyKcal: integer('energy_kcal').notNull(), ...timestamps,
+}, (table) => [index('activities_user_date_idx').on(table.userId, table.date)]);
+
 export const safetyFlags = pgTable('safety_flags', {
   id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }), aiRunId: uuid('ai_run_id').references(() => aiUsageLog.id, { onDelete: 'set null' }),

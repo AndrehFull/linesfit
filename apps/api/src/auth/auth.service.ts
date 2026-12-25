@@ -1,6 +1,7 @@
-import { ConflictException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { LoginRequest, Me, RegisterRequest } from '@linesfit/contracts';
-import { and, consents, eq, tenants, users, type Database } from '@linesfit/database';
+import { and, consents, eq, sql, tenants, users, type Database, type DbExecutor } from '@linesfit/database';
+import { AppConfig } from '../config/app-config.js';
 import type { UpdateMeRequest } from './schemas.js';
 import { isUniqueViolation } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
@@ -18,16 +19,27 @@ export function normalizeEmail(email: string): string {
 
 @Injectable()
 export class AuthService {
-  constructor(@InjectDb() private readonly db: Database, private readonly limiter: LoginRateLimiter) {}
+  constructor(@InjectDb() private readonly db: Database, private readonly limiter: LoginRateLimiter, private readonly config: AppConfig) {}
+
+  async registrationOpen(db: DbExecutor = this.db): Promise<boolean> {
+    if (this.config.registration !== 'first') return this.config.registration === 'open';
+    return (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
+  }
 
   /** Cria tenant + usuário + consentimentos de termos/privacidade, numa transação. */
   async register(input: RegisterRequest): Promise<{ id: string; tenantId: string; me: Me }> {
+    if (!(await this.registrationOpen())) throw new ForbiddenException('Esta instalação não aceita novas contas.');
     const email = normalizeEmail(input.email);
     const [existing] = await this.db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing) throw new ConflictException('Este e-mail já está cadastrado.');
     const passwordHash = await hashPassword(input.password);
     try {
       const user = await this.db.transaction(async (tx) => {
+        if (this.config.registration === 'first') {
+          // dois cadastros ao mesmo tempo: só um pode ser o primeiro
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext('linesfit:first-account'))`);
+          if (!(await this.registrationOpen(tx))) throw new ForbiddenException('Esta instalação não aceita novas contas.');
+        }
         const [tenant] = await tx.insert(tenants).values({ name: input.displayName }).returning();
         const [created] = await tx.insert(users).values({
           tenantId: tenant!.id, email, displayName: input.displayName, passwordHash,

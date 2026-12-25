@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { coachNoteSchema, isoDate, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
+import { coachNoteSchema, createActivityRequestSchema, isoDate, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
 import type { ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft } from '../types.js';
 import { findExercise } from '../catalog.js';
 import { formatPerformance } from '../progression.js';
-import { localDate } from '../util.js';
+import { dayNumber, localDate } from '../util.js';
 import { looksGarbled } from './text-quality.js';
 import { energyFloorKcal } from '../nutrition.js';
 
@@ -54,7 +54,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   get_active_plan: 'Plano de treino ativo completo (dias, exercícios, séries e faixas de reps).',
   get_metrics: 'Sinais de status, alertas e estado de cada grupo muscular calculados pelo engine.',
   save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros. Se o fato muda algo que já está em memory, informe replaces.',
-  create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none → other). exerciseIds devem existir no catálogo e no plano.',
+  create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none e log_activity → other). Para registrar corrida, esteira ou outra atividade que ele contou, use log_activity. exerciseIds devem existir no catálogo e no plano.',
   flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
 };
 
@@ -92,7 +92,7 @@ export function compactPlan(plan: TrainingPlan | null): Record<string, unknown> 
 
 const PAYLOAD_KIND: Record<ProposalPayload['type'], ProposalDraft['kind']> = {
   swap_exercise: 'swap_exercise', adjust_volume: 'adjust_volume', deload: 'deload', new_block: 'new_block',
-  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', none: 'other',
+  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', none: 'other',
 };
 
 /** semantic checks beyond the zod schema; returns an error message or null */
@@ -139,6 +139,19 @@ export function validateNutritionFloor(p: ProposalDraft, context: Pick<CoachCont
   if (p.payload.type !== 'nutrition_target') return null;
   const floor = energyFloorKcal(context.interview, context.interview.weightKg, context.now);
   if (p.payload.energyKcal < floor) return `energyKcal ${p.payload.energyKcal} abaixo do piso de segurança (${floor} kcal); não proponha metas abaixo disso`;
+  return null;
+}
+
+/** registro de atividade: nada no futuro, muito antigo ou repetido */
+export function validateActivity(p: ProposalDraft, context: Pick<CoachContext, 'now' | 'timezone' | 'activities'>): string | null {
+  const a = p.payload;
+  if (a.type !== 'log_activity') return null;
+  const age = dayNumber(localDate(context.now, context.timezone)) - dayNumber(a.date);
+  if (age < 0 || age > 30) return `date ${a.date} precisa estar entre hoje e 30 dias atrás`;
+  const { type: _type, ...request } = a;
+  const parsed = createActivityRequestSchema.safeParse(request);
+  if (!parsed.success) return parsed.error.issues[0]?.message ?? 'atividade inválida';
+  if (context.activities?.some((x) => x.date === a.date && x.kind === a.kind && x.minutes === a.minutes)) return 'essa atividade já está registrada';
   return null;
 }
 
@@ -270,7 +283,7 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
     case 'create_proposal': {
       const a = args as z.infer<typeof toolArgSchemas.create_proposal>;
       const draft: ProposalDraft = { kind: a.kind, title: a.title, rationale: a.rationale, evidence: a.evidence, payload: a.payload };
-      const error = validateProposal(draft, context.activePlan) ?? validateNutritionFloor(draft, context);
+      const error = validateProposal(draft, context.activePlan) ?? validateNutritionFloor(draft, context) ?? validateActivity(draft, context);
       if (error) return { ok: false, error };
       const key = proposalKey(draft.payload);
       if (state.proposalKeys.has(key)) return { ok: false, error: 'proposta duplicada nesta conversa' };

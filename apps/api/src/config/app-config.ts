@@ -21,6 +21,12 @@ const envSchema = z.object({
   OPENROUTER_BASE_URL: z.string().optional(),
   OPENROUTER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).optional(),
   SCHEDULER_ENABLED: z.enum(['true', 'false']).optional(),
+  /** open: qualquer um; first: só a primeira conta; closed: ninguém. Padrão: first em produção. */
+  REGISTRATION: z.enum(['open', 'first', 'closed']).optional(),
+  APP_VERSION: z.string().default('dev'),
+  BACKUP_DIR: z.string().optional(),
+  UPDATE_DIR: z.string().optional(),
+  UPDATE_REPOSITORY: z.string().regex(/^[\w.-]+\/[\w.-]+$/).default('AndrehFull/linesfit'),
   PROPOSAL_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
 
@@ -50,6 +56,11 @@ export class AppConfig {
   readonly ai: AiConfig;
   readonly schedulerEnabled: boolean;
   readonly proposalExpiryDays: number;
+  readonly registration: 'open' | 'first' | 'closed';
+  readonly version: string;
+  readonly backupDir: string | null;
+  readonly updateDir: string | null;
+  readonly updateRepository: string;
 
   constructor(env: Record<string, string | undefined> = process.env) {
     const parsed = envSchema.safeParse(env);
@@ -84,5 +95,10 @@ export class AppConfig {
     };
     this.schedulerEnabled = e.SCHEDULER_ENABLED ? e.SCHEDULER_ENABLED === 'true' : e.NODE_ENV !== 'test';
     this.proposalExpiryDays = e.PROPOSAL_EXPIRY_DAYS;
+    this.registration = e.REGISTRATION ?? (e.NODE_ENV === 'production' ? 'first' : 'open');
+    this.version = e.APP_VERSION;
+    this.backupDir = e.BACKUP_DIR || null;
+    this.updateDir = e.UPDATE_DIR || null;
+    this.updateRepository = e.UPDATE_REPOSITORY;
   }
 }

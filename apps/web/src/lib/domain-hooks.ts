@@ -15,11 +15,11 @@ export function useExerciseNames(): Record<string, string> {
 /** Aceitar/recusar proposta com revalidação de tudo que pode mudar. */
 export function useProposalActions() {
   const toast = useToast();
-  const refresh = () => invalidate('coach', 'today', 'plan', 'plans', 'targets', 'nutrition', 'body');
+  const refresh = () => invalidate('coach', 'today', 'plan', 'plans', 'targets', 'nutrition', 'body', 'activities');
   const accept = useCallback(async (id: string) => {
     try {
       const r = await getApi().acceptProposal(id);
-      toast.show(r.plan ? `Plano atualizado para a versão ${r.plan.version}` : r.targets ? 'Metas nutricionais atualizadas' : 'Proposta aceita', 'success');
+      toast.show(r.plan ? `Plano atualizado para a versão ${r.plan.version}` : r.targets ? 'Metas nutricionais atualizadas' : r.proposal.payload.type === 'log_activity' ? 'Atividade registrada' : 'Proposta aceita', 'success');
       await refresh();
       return r;
     } catch (e) {

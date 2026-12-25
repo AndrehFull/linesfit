@@ -1,11 +1,11 @@
-import type { Alert, Exercise, LoadSuggestion, PlanDay, StatusSignal, Workout } from '@linesfit/contracts';
+import type { ActivityKind, Alert, Exercise, LoadSuggestion, PlanDay, StatusSignal, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, NoteDraft, ProposalDraft } from '../types.js';
 import { alternativesFor, findExercise, searchExercises } from '../catalog.js';
 import { atJoint, weightRateBand } from '../metrics.js';
 import { energyFloorKcal } from '../nutrition.js';
 import { exerciseSessions, formatPerformance, suggestLoads } from '../progression.js';
-import { JOINT_LABELS, completedWorkouts, fmt, jointRegionsFromText, normalizeText, signedPct } from '../util.js';
-import { proposalKey, validateNutritionFloor, validateProposal, type ToolRunState } from './tools.js';
+import { JOINT_LABELS, addDays, completedWorkouts, fmt, jointRegionsFromText, localDate, normalizeText, signedPct } from '../util.js';
+import { proposalKey, validateActivity, validateNutritionFloor, validateProposal, type ToolRunState } from './tools.js';
 
 /*
  * Modo offline: regras + templates pt-BR. Princípios dos textos:
@@ -551,6 +551,32 @@ async function alertMessage(ctx: CoachContext, tools: CoachToolHandlers, state: 
 
 /* ------------------------------ user_message ------------------------------ */
 
+const ACTIVITY_WORDS: Array<[RegExp, ActivityKind]> = [
+  [/\b(corri|fiz|andei|caminhei)\b.*\besteira\b/, 'treadmill'], [/\b(corri|fiz (uma )?corrida)\b/, 'run'], [/\b(caminhei|fiz (uma )?caminhada)\b/, 'walk'],
+  [/\b(pedalei|fiz bike|fiz bicicleta)\b/, 'bike'], [/\b(nadei|fiz natacao)\b/, 'swim'], [/\b(joguei)\b.*\b(bola|futebol|volei|tenis|basquete|futsal)\b/, 'sport'],
+];
+
+/** "corri 5 km em 30 min ontem" → proposta de registro; sem o tempo, payload null */
+export function parseActivity(raw: string, today: string): { payload: ProposalDraft | null } | null {
+  const text = normalizeText(raw);
+  if (/\bnao (corri|fiz|andei|caminhei|pedalei|nadei|joguei)\b/.test(text)) return null;
+  const kind = ACTIVITY_WORDS.find(([re]) => re.test(text))?.[1];
+  if (!kind) return null;
+  const num = (re: RegExp) => { const m = re.exec(text); return m ? Number(m[1]!.replace(',', '.')) : null; };
+  const hours = num(/(\d+(?:[.,]\d+)?) ?(?:h(?=\d|\b)|horas?\b)/) ?? 0;
+  const minutes = Math.round(hours * 60 + (num(/(\d+) ?(?:min|minutos?)\b/) ?? 0));
+  if (minutes < 1 || minutes > 600) return { payload: null };
+  const distanceKm = num(/(\d+(?:[.,]\d+)?) ?km\b/);
+  const date = /\bontem\b/.test(text) ? addDays(today, -1) : today;
+  const intensity = /\b(forte|pesad\w*|puxad\w*|tiros?)\b/.test(text) ? 'hard' : /\b(leve|tranquil\w*)\b/.test(text) ? 'light' : 'moderate';
+  return { payload: {
+    kind: 'other', title: `Registrar ${ACTIVITY_NAME[kind]}: ${minutes} min${distanceKm ? `, ${fmt(distanceKm)} km` : ''}`,
+    rationale: 'Confirme para entrar no seu histórico e nas calorias do dia.', evidence: [raw.slice(0, 200)],
+    payload: { type: 'log_activity', date, kind, minutes, distanceKm, intensity },
+  } };
+}
+const ACTIVITY_NAME: Record<ActivityKind, string> = { run: 'corrida', treadmill: 'esteira', walk: 'caminhada', bike: 'bike', elliptical: 'elíptico', swim: 'natação', sport: 'esporte', other: 'atividade' };
+
 async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: ToolRunState, cautionRules: string[]): Promise<string> {
   const raw = ctx.userText ?? '';
   const t = normalizeText(raw);
@@ -686,6 +712,15 @@ async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: T
   }
   if (has(/\b(trabalho|turno|horario|rotina|acordo|madrugada)\b/) && !has(/\b(viagem|viajar)\b/)) {
     await saveNote({ category: 'routine', content: excerpt }, ctx, tools, state);
+  }
+
+  const act = parseActivity(raw, localDate(ctx.now, ctx.timezone));
+  if (act) {
+    if (act.payload) {
+      const error = validateActivity(act.payload, ctx);
+      const line = error ? null : proposalsLine(await createProposals([act.payload], ctx, tools, state, 1));
+      parts.push(line ? `Boa! ${line}` : 'Boa! Essa atividade já está no seu registro ou os números não bateram; confira em **Hoje → Fiz outra atividade**.');
+    } else parts.push('Boa! Me diga quantos minutos foram, ou registre em **Hoje → Fiz outra atividade**, para eu ajustar as calorias do dia.');
   }
 
   const progressQ = has(/\b(estou no caminho|to no caminho|como estou|como to|estou evoluindo|to evoluindo|estou progredindo|aumentar a carga|subir a carga|posso aumentar|posso subir)\b/);

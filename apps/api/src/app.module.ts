@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AccountModule } from './account/account.module.js';
+import { ActivitiesModule } from './activities/activities.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CheckInsModule } from './checkins/checkins.module.js';
@@ -16,6 +17,7 @@ import { PlansModule } from './plans/plans.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { SchedulerModule } from './scheduler/scheduler.module.js';
+import { SystemModule } from './system/system.module.js';
 import { TodayModule } from './today/today.module.js';
 import { WorkoutsModule } from './workouts/workouts.module.js';
 
@@ -26,9 +28,9 @@ const schedulerEnabled = process.env.SCHEDULER_ENABLED
 
 @Module({
   imports: [
-    ConfigModule, DatabaseModule, AiModule, EngineModule, HistoryModule, AuthModule, PlansModule,
+    ConfigModule, DatabaseModule, AiModule, EngineModule, HistoryModule, AuthModule, PlansModule, ActivitiesModule,
     ProfileModule, ExercisesModule, WorkoutsModule, ProgressModule, CheckInsModule,
-    NutritionModule, CoachModule, AccountModule, TodayModule, SchedulerModule,
+    NutritionModule, CoachModule, AccountModule, TodayModule, SchedulerModule, SystemModule,
     // Sem ScheduleModule os @Cron ficam inertes (SchedulerService.tick continua chamável).
     ...(schedulerEnabled ? [ScheduleModule.forRoot()] : []),
   ],

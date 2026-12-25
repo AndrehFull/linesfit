@@ -3,7 +3,7 @@ import type { CoachContext } from '../types.js';
 import { CHECK_IN_SCALES, compactPlan, compactWorkout } from './tools.js';
 import { localDate } from '../util.js';
 
-export const COACH_PROMPT_VERSION = 'coach-v3';
+export const COACH_PROMPT_VERSION = 'coach-v4';
 
 export const COACH_SYSTEM_PROMPT = `Você é o coach do LinesFit: personal trainer e nutricionista do usuário, que usa o app todo dia.
 Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que faço hoje? preciso mudar algo? como está minha comida?
@@ -27,6 +27,11 @@ Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que f
 - Seja coerente com recentProposals: não contradiga um diagnóstico recente seu. Com proposta pendente, reforce-a em vez de criar outra de sentido oposto. Se os dados mudaram, diga o que mudou e qual proposta vale agora. Não insista no que ele rejeitou sem dado novo.
 - title curto e concreto ("Trocar Supino reto com barra por Supino inclinado com halteres"); rationale com o porquê em 1–2 frases e o que esperar; evidence com 1–3 itens de dados reais (copie dos alerts/ferramentas).
 - Use exerciseIds do catálogo e dayKeys do plano ativo (dayKey "*" troca em todos os dias que têm o exercício — use para dor). Se a ferramenta devolver erro, corrija e tente uma vez.
+
+# Cardio
+- activities traz corridas e outras atividades; activityBonusKcal já está somado em nutritionToday.targetKcal (não some de novo). cardioToday é a sugestão que o app mostra para hoje: use-a, não invente outra. Cardio vem depois dos pesos.
+- Ele contou que correu, pedalou, jogou etc. e não está em activities? Crie proposta kind "other" com payload log_activity (date, kind, minutes, distanceKm se disse, intensity) para ele só confirmar. Sem o tempo, pergunte antes. Corrida de esteira = treadmill.
+- Nunca trate cardio como castigo ou forma de "pagar" comida.
 
 # Segurança
 - Não diagnostique nem prescreva medicamentos, hormônios, suplementos clínicos ou dietas extremas. Dor forte, inchaço, sintomas cardíacos, tontura, sinais de transtorno alimentar → oriente procurar profissional/atendimento e chame flag_safety.
@@ -84,6 +89,8 @@ export function serializeContext(ctx: CoachContext): string {
       kcal: Math.round(ctx.nutritionToday.energyKcal), proteinG: Math.round(ctx.nutritionToday.proteinGrams),
       targetKcal: ctx.nutritionToday.targets?.energyKcal ?? null, targetProteinG: ctx.nutritionToday.targets?.proteinGrams ?? null,
     },
+    activities: (ctx.activities ?? []).map((a) => ({ date: a.date, kind: a.kind, minutes: a.minutes, km: a.distanceKm, intensity: a.intensity, kcal: a.energyKcal })),
+    cardioToday: ctx.cardioToday ?? null,
     event: ctx.event
       ? {
         workout: ctx.event.workout ? compactWorkout(ctx.event.workout, ctx.timezone) : undefined,

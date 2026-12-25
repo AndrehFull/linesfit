@@ -7,9 +7,10 @@ import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { MenuService } from '../plans/menu.service.js';
+import { PlansService } from '../plans/plans.service.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import {
-  activeNutritionTargets, activeTrainingPlan, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
+  activeTrainingPlan, loadActivities, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
 } from '../domain/queries.js';
 import type { CoachToolHandlers } from '../engine/engine-types.js';
 
@@ -39,7 +40,7 @@ const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(es
  */
 @Injectable()
 export class CoachToolsFactory {
-  constructor(@InjectDb() private readonly db: Database, private readonly menus: MenuService) {}
+  constructor(@InjectDb() private readonly db: Database, private readonly menus: MenuService, private readonly plans: PlansService) {}
 
   create(user: AuthUser, opts: { aiRunId?: string | null; getMetrics?: CoachToolHandlers['getMetrics'] } = {}): CoachToolHandlers {
     const db = this.db;
@@ -64,7 +65,7 @@ export class CoachToolsFactory {
       getProgress: async ({ days }) => loadProgress(db, user, { since: daysAgo(days) }),
       getNutritionDay: async ({ date }) => {
         const meals = await loadMeals(db, user, { localDate: { date, timezone: user.timezone } });
-        const base = { ...sumTotals(meals), targets: await activeNutritionTargets(db, user) };
+        const base = { ...sumTotals(meals), ...(await this.plans.dayTargets(user, date)) };
         if (date !== localDate(user.timezone)) return base;
         const { slots } = await this.menus.menu(user);
         return { ...base, suggestedMenu: slots.filter((s) => s.status === 'open').map((s) => ({
@@ -81,15 +82,17 @@ export class CoachToolsFactory {
         const since = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000);
         const inside = (date: string) => date >= start && date < end;
         const local = (iso: string) => localDate(user.timezone, new Date(iso));
-        const [ws, progress, checkInList, mealList] = await Promise.all([
+        const [ws, progress, checkInList, mealList, activityList] = await Promise.all([
           loadWorkouts(db, user, { since, status: 'completed' }), loadProgress(db, user, { since }),
           loadCheckIns(db, user, { sinceDate: start }), loadMeals(db, user, { since }),
+          loadActivities(db, user, { sinceDate: start }),
         ]);
         return summarizePeriods({
           timezone: user.timezone, bucket,
           workouts: ws.filter((w) => inside(local(w.completedAt ?? w.startedAt))),
           progress: progress.filter((p) => inside(local(p.recordedAt))),
           checkIns: checkInList.filter((c) => inside(c.date)),
+          activities: activityList.filter((a) => inside(a.date)),
           meals: mealList.filter((m) => inside(local(m.eatenAt))),
         });
       },

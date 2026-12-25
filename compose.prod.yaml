@@ -1,0 +1,106 @@
+# Produção (VPS). Passo a passo em docs/deploy.md.
+name: linesfit-prod
+
+x-app: &app
+  image: ${LINESFIT_IMAGE:-ghcr.io/andrehfull/linesfit}:${LINESFIT_VERSION:-latest}
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: &logs
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: linesfit-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: linesfit
+      POSTGRES_USER: linesfit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    mem_limit: 384m
+    logging: *logs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linesfit -d linesfit"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    <<: *app
+    container_name: linesfit-api
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://linesfit:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@postgres:5432/linesfit
+      WEB_ORIGIN: ${PUBLIC_URL:?defina PUBLIC_URL no .env, ex. https://fit.seudominio.com}
+      MIGRATE_ON_START: "true"
+      # só a primeira conta pode ser criada; depois o cadastro fecha
+      REGISTRATION: ${REGISTRATION:-first}
+      TRUST_PROXY: loopback, uniquelocal
+      BACKUP_DIR: /backups
+      UPDATE_DIR: /updates
+      KIE_API_KEY: ${KIE_API_KEY:-}
+      KIE_MODEL_COACH: ${KIE_MODEL_COACH:-claude-sonnet-5-6}
+      KIE_MODEL_VISION: ${KIE_MODEL_VISION:-claude-sonnet-5-6}
+    volumes: ["backups:/backups", "updates:/updates"]
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3333/v1/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 6
+
+  web:
+    <<: *app
+    container_name: linesfit-web
+    working_dir: /web/apps/web
+    command: ["node", "server.js"]
+    environment: { PORT: "3000", HOSTNAME: 0.0.0.0 }
+    # só na própria máquina; quem publica na internet é o túnel
+    ports: ["127.0.0.1:${WEB_PORT:-3080}:3000"]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/entrar"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  # Botão "Atualizar agora". Controla o Docker (equivale a root), por isso não abre porta nenhuma e não
+  # recebe parâmetros: só enxerga um arquivo de pedido e só mexe em api e web deste projeto.
+  updater:
+    image: docker:29-cli
+    container_name: linesfit-updater
+    restart: unless-stopped
+    init: true
+    command: ["sh", "/project/deploy/updater.sh"]
+    environment:
+      LINESFIT_IMAGE: ${LINESFIT_IMAGE:-ghcr.io/andrehfull/linesfit}
+      LINESFIT_VERSION: ${LINESFIT_VERSION:-latest}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/project:ro
+      - updates:/updates
+    mem_limit: 128m
+    logging: *logs
+
+  # Cloudflare Tunnel: HTTPS sem abrir portas. Aponte o hostname para http://web:3000
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: linesfit-tunnel
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
+    mem_limit: 128m
+    logging: *logs
+
+volumes:
+  postgres:
+  backups:
+  updates:

@@ -54,11 +54,11 @@ export class NutritionService {
   /** Dia local do usuário (fuso users.timezone); padrão = hoje. */
   async day(user: AuthUser, date?: string): Promise<NutritionDay> {
     const day = date ?? localDate(user.timezone);
-    const [dayMeals, targets] = await Promise.all([
+    const [dayMeals, day_] = await Promise.all([
       loadMeals(this.db, user, { localDate: { date: day, timezone: user.timezone } }),
-      this.plans.currentNutritionTargets(user),
+      this.plans.dayTargets(user, day),
     ]);
-    return { date: day, targets, totals: sumTotals(dayMeals), meals: dayMeals };
+    return { date: day, ...day_, totals: sumTotals(dayMeals), meals: dayMeals };
   }
 
   /** Metas salvas, recalculadas (adaptativo) quando houver dados. null sem entrevista. */

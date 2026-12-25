@@ -8,9 +8,21 @@ import { MUSCLE_LABEL } from '@/lib/labels';
 import { useExerciseNames, useProposalActions } from '@/lib/domain-hooks';
 import { ButtonLink, Card, CardHead, EmptyState, ErrorState, PageHead, Segmented, Skeleton, StatusPill } from '@/components/ui/primitives';
 import { ProposalCard } from '@/components/coach/ProposalCard';
+import { DietPlanTab } from '@/components/nutrition/DietPlanTab';
 import { Icon } from '@/components/ui/Icon';
 
 export function PlanoScreen() {
+  const [tab, setTab] = useState<'treino' | 'dieta'>('treino');
+  return (
+    <>
+      <PageHead title="Plano" />
+      <div className="plan-tabs"><Segmented label="Tipo de plano" value={tab} onChange={setTab} options={[{ value: 'treino', label: 'Treino' }, { value: 'dieta', label: 'Dieta' }]} /></div>
+      {tab === 'treino' ? <TrainingPlanTab /> : <DietPlanTab />}
+    </>
+  );
+}
+
+function TrainingPlanTab() {
   const active = useApi('plan:active', (api) => api.activePlan());
   const plans = useApi('plans', (api) => api.listPlans());
   const pending = useApi('coach:proposals:pending', (api) => api.proposals('pending'));
@@ -18,8 +30,6 @@ export function PlanoScreen() {
   const { accept, reject } = useProposalActions();
 
   return (
-    <>
-      <PageHead title="Plano" sub={active.data ? `${active.data.content.name} · versão ${active.data.version}` : undefined} />
       <div className="grid-2 grid-2--wide-left">
         <div className="stack">
           {active.error && active.data === undefined ? <ErrorState error={active.error} onRetry={() => void active.reload()} /> : active.data === undefined ? (
@@ -49,7 +59,6 @@ export function PlanoScreen() {
           </section>
         </div>
       </div>
-    </>
   );
 }
 

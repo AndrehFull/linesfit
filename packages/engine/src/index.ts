@@ -31,6 +31,7 @@ export { bestFoodMatch, findFood } from './foods.js';
 export { describeMeal, MEAL_PROMPT_VERSION } from './meal-analysis.js';
 export { parseMealText } from './meal-text.js';
 export { buildMenu, foodExclusions, type MenuInput } from './menu.js';
+export { activityBonusKcal, activityEnergyKcal, activityNote, MAX_ACTIVITY_BONUS_KCAL, MAX_CARDIO_MINUTES, suggestCardio, withActivityBonus, type CardioInput } from './activity.js';
 export { energyFloorKcal } from './nutrition.js';
 export { summarizePeriods, type PeriodSummaryInput } from './period-summary.js';
 export { looksGarbled } from './coach/text-quality.js';

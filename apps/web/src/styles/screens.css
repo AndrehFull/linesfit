@@ -411,3 +411,14 @@ button.quick-log__text { color: var(--text-3); }
 .portion__step button { height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--cyan); }
 .portion__step button:disabled { opacity: 0.35; }
 .portion .btn { min-width: 64px; }
+
+.plan-tabs { margin-bottom: var(--s-4); }
+.week-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.week-days .chip { flex: none; text-transform: capitalize; }
+.diet-meal { padding: var(--s-3) 0; border-top: 1px solid var(--border); }
+.diet-meal:first-of-type { border-top: 0; }
+.update-card { margin-bottom: var(--s-4); }
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cardio-row { display: flex; align-items: center; gap: var(--s-3); }
+.list + .cardio-row { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }

@@ -1,3 +1,4 @@
+import type { ActivityIntensity, ActivityKind } from '@linesfit/contracts';
 import type {
   ActivityLevel, CoachNote, Equipment, Experience, Goal, MealType, MuscleGroup, PainLocation, ProposalKind,
   StatusArea, StatusLevel,
@@ -107,3 +108,8 @@ export const MUSCLE_STATE_LABEL = {
   focus: 'Foco do coach',
   idle: 'Sem estímulo',
 } as const;
+
+export const ACTIVITY_KIND_LABEL: Record<ActivityKind, string> = {
+  run: 'Corrida', treadmill: 'Esteira', walk: 'Caminhada', bike: 'Bike', elliptical: 'Elíptico', swim: 'Natação', sport: 'Esporte', other: 'Outra',
+};
+export const INTENSITY_LABEL: Record<ActivityIntensity, string> = { light: 'Leve', moderate: 'Moderada', hard: 'Forte' };

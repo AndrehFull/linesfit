@@ -1,12 +1,12 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { interviewSchema, type NutritionTargets, type TrainingPlan, type TrainingPlanContent } from '@linesfit/contracts';
 import { and, desc, eq, generatedPlans, sql, type Database, type DbExecutor } from '@linesfit/database';
-import { computeNutritionTargets, energyFloorKcal, generateTrainingPlan } from '@linesfit/engine';
+import { activityBonusKcal, computeNutritionTargets, withActivityBonus, energyFloorKcal, generateTrainingPlan } from '@linesfit/engine';
 import { daysAgo } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { toNutritionTargets, toTrainingPlan } from '../domain/mappers.js';
-import { activePlanRow, activeTrainingPlan, latestInterview, listTrainingPlans, loadMeals, loadProgress, owned } from '../domain/queries.js';
+import { activePlanRow, activeTrainingPlan, latestInterview, listTrainingPlans, loadActivities, loadMeals, loadProgress, owned } from '../domain/queries.js';
 
 export type NutritionSource = 'generate' | 'adaptive' | 'coach' | 'onboarding';
 
@@ -81,6 +81,17 @@ export class PlansService {
   /** Metas salvas (sem recalcular). */
   async currentNutritionTargets(user: AuthUser): Promise<NutritionTargets | null> {
     return toNutritionTargets(await activePlanRow(this.db, user, 'nutrition'));
+  }
+
+  /** Metas de um dia: as salvas mais o que a atividade fora da rotina permite comer. */
+  async dayTargets(user: AuthUser, date: string): Promise<{ targets: NutritionTargets | null; activityBonusKcal: number }> {
+    const [targets, activities] = await Promise.all([
+      this.currentNutritionTargets(user),
+      loadActivities(this.db, user, { sinceDate: new Date(Date.parse(`${date}T12:00:00Z`) - 35 * 86_400_000).toISOString().slice(0, 10) }),
+    ]);
+    if (!targets) return { targets, activityBonusKcal: 0 };
+    const activityBonus = activityBonusKcal(activities, date);
+    return { targets: withActivityBonus(targets, activityBonus), activityBonusKcal: activityBonus };
   }
 
   /**

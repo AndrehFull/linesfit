@@ -1,4 +1,4 @@
-import type { CheckIn, Meal, ProgressEntry, Workout } from '@linesfit/contracts';
+import type { Activity, CheckIn, Meal, ProgressEntry, Workout } from '@linesfit/contracts';
 import type { PeriodSummary } from './types.js';
 import { estimateOneRepMax } from './metrics.js';
 import { completedWorkouts, localDate } from './util.js';
@@ -10,6 +10,7 @@ export interface PeriodSummaryInput {
   progress: ProgressEntry[];
   checkIns: CheckIn[];
   meals: Meal[];
+  activities?: Activity[];
 }
 
 const TOP_LIFTS = 5;
@@ -44,9 +45,10 @@ export function summarizePeriods(input: PeriodSummaryInput): PeriodSummary[] {
   const workouts = group(completedWorkouts(input.workouts), (w) => local(w.completedAt ?? w.startedAt));
   const progress = group(input.progress, (p) => local(p.recordedAt));
   const checkIns = group(input.checkIns, (c) => c.date);
+  const activities = group(input.activities ?? [], (a) => a.date);
   const meals = group(input.meals, (m) => local(m.eatenAt));
 
-  const keys = [...new Set([...workouts.keys(), ...progress.keys(), ...checkIns.keys(), ...meals.keys()])].sort().reverse();
+  const keys = [...new Set([...workouts.keys(), ...progress.keys(), ...checkIns.keys(), ...meals.keys(), ...activities.keys()])].sort().reverse();
   return keys.map((period) => {
     const ws = workouts.get(period) ?? [];
     const lifts = new Map<string, { sessions: number; best: number }>();
@@ -84,6 +86,8 @@ export function summarizePeriods(input: PeriodSummaryInput): PeriodSummary[] {
       avgSleep: avg(cs.map((c) => c.sleepQuality)),
       avgEnergy: avg(cs.map((c) => c.energy)),
       painDays,
+      cardioMinutes: (activities.get(period) ?? []).reduce((n, a) => n + a.minutes, 0),
+      cardioKm: Math.round((activities.get(period) ?? []).reduce((n, a) => n + (a.distanceKm ?? 0), 0) * 10) / 10,
     };
   });
 }

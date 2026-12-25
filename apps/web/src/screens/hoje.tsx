@@ -11,6 +11,8 @@ import { useToast } from '@/components/ui/Toast';
 import { Button, ButtonLink, Card, CardHead, ErrorState, PageHead, Skeleton } from '@/components/ui/primitives';
 import { MacroBars, MacroRings } from '@/components/ui/charts';
 import { CheckInCard } from '@/components/checkin/CheckInCard';
+import { UpdateCard } from '@/components/system/UpdateCard';
+import { ActivityCard, CardioRow } from '@/components/activity/Activity';
 import { NextMeal } from '@/components/nutrition/MealSuggestion';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { friendlyError } from '@/lib/api/errors';
@@ -34,6 +36,7 @@ export function HojeScreen() {
         title={data.greeting}
         sub={data.streakWeeks > 0 ? `${data.streakWeeks} ${data.streakWeeks === 1 ? 'semana seguida' : 'semanas seguidas'} treinando` : undefined}
       />
+      <UpdateCard onlyWhenAvailable />
       <div className="grid-2 grid-2--wide-left">
         <div className="stack">
           {!data.checkIn ? (
@@ -50,6 +53,7 @@ export function HojeScreen() {
             </Card>
           )}
           <WorkoutCard today={data} />
+          <ActivityCard items={data.activities} bonusKcal={data.nutrition.activityBonusKcal} />
         </div>
         <div className="stack">
           <Card className="reveal reveal-3">
@@ -134,9 +138,10 @@ function WorkoutCard({ today }: { today: Today }) {
         })}
         {day.exercises.length > 4 ? <li className="list__item tiny faint">+ {day.exercises.length - 4} exercícios</li> : null}
       </ol>
+      {nw.cardio ? <CardioRow cardio={nw.cardio} /> : null}
       <div style={{ marginTop: 'var(--s-4)' }}>
         {nw.completedToday ? (
-          <p className="small text-green row"><Icon name="check" size={18} /> Treino concluído hoje. Descanse e coma bem.</p>
+          <p className="small text-green row"><Icon name="check" size={18} /> Treino concluído hoje. {nw.cardio ? 'Se der, feche com a esteira ou caminhada.' : 'Descanse e coma bem.'}</p>
         ) : nw.inProgressWorkoutId ? (
           <ButtonLink href={`/treino/${nw.inProgressWorkoutId}`} variant="primary" size="lg" block icon="play">Continuar treino</ButtonLink>
         ) : (

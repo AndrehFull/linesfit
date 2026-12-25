@@ -5,7 +5,7 @@ import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import {
-  activeNutritionTargets, activeTrainingPlan, latestInterview, loadCheckIns, loadMeals, loadProgress, loadWorkouts,
+  activeNutritionTargets, activeTrainingPlan, loadActivities, latestInterview, loadCheckIns, loadMeals, loadProgress, loadWorkouts,
 } from '../domain/queries.js';
 import type { HistoryInput } from '../engine/engine-types.js';
 
@@ -35,13 +35,14 @@ export class HistoryService {
     const interviewRow = await latestInterview(this.db, user);
     if (!interviewRow) return null;
     const checkInSince = localDate(user.timezone, daysAgo(window.checkInDays ?? 42, now));
-    const [activePlan, workouts, progress, checkIns, meals, nutritionTargets] = await Promise.all([
+    const [activePlan, workouts, progress, checkIns, meals, nutritionTargets, activities] = await Promise.all([
       activeTrainingPlan(this.db, user),
       loadWorkouts(this.db, user, { since: daysAgo(window.workoutDays ?? 120, now) }),
       loadProgress(this.db, user, window.progressDays ? { since: daysAgo(window.progressDays, now) } : {}),
       loadCheckIns(this.db, user, { sinceDate: checkInSince }),
       loadMeals(this.db, user, { since: daysAgo(window.mealDays ?? 35, now) }),
       activeNutritionTargets(this.db, user),
+      loadActivities(this.db, user, { sinceDate: localDate(user.timezone, daysAgo(35, now)) }),
     ]);
     return {
       now,
@@ -53,6 +54,7 @@ export class HistoryService {
       checkIns,
       meals,
       nutritionTargets,
+      activities,
     };
   }
 }

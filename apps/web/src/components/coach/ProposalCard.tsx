@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import type { CoachProposal, ProposalPayload } from '@linesfit/contracts';
-import { PROPOSAL_KIND_LABEL } from '@/lib/labels';
-import { formatRelative, formatNumber } from '@/lib/format';
+import { ACTIVITY_KIND_LABEL, INTENSITY_LABEL, PROPOSAL_KIND_LABEL } from '@/lib/labels';
+import { formatRelative, formatNumber, formatShortDate } from '@/lib/format';
 import { friendlyError } from '@/lib/api/errors';
 import { Button, StatusPill } from '../ui/primitives';
 import { Icon } from '../ui/Icon';
@@ -21,6 +21,7 @@ export function describePayload(p: ProposalPayload, names: ExerciseNames = {}): 
     case 'new_block': return 'Gerar um novo bloco de treino';
     case 'reduce_days': return `Plano com ${p.daysPerWeek} dias por semana`;
     case 'nutrition_target': return `Meta: ${formatNumber(p.energyKcal, 0)} kcal · ${p.proteinGrams} g de proteína`;
+    case 'log_activity': return `${formatShortDate(p.date)}: ${ACTIVITY_KIND_LABEL[p.kind]}, ${p.minutes} min${p.distanceKm ? `, ${formatNumber(p.distanceKm)} km` : ''}, ${INTENSITY_LABEL[p.intensity].toLowerCase()}`;
     default: return null;
   }
 }

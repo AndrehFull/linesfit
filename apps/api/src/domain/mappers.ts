@@ -1,3 +1,5 @@
+import { activitySchema, type Activity } from '@linesfit/contracts';
+import type { activities } from '@linesfit/database';
 /**
  * Mapeadores DB → contrato. Cada função valida a saída com o schema de @linesfit/contracts,
  * então qualquer divergência de formato estoura aqui (500 logado) em vez de vazar para o cliente.
@@ -151,4 +153,8 @@ export function toCoachProposal(row: CoachProposalRow): CoachProposal {
     id: row.id, kind: row.kind, title: row.title, rationale: row.rationale, evidence: row.evidence, payload: row.payload,
     status: row.status, createdAt: iso(row.createdAt), decidedAt: isoOrNull(row.decidedAt),
   });
+}
+
+export function toActivity(row: typeof activities.$inferSelect): Activity {
+  return activitySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
 }

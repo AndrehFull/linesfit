@@ -274,6 +274,7 @@ export function applyProposalToPlan(plan: TrainingPlanContent, payload: Proposal
     case 'reduce_days':
       return generateTrainingPlan({ ...interview, daysPerWeek: payload.daysPerWeek }).content;
     case 'nutrition_target':
+    case 'log_activity':
     case 'none':
     default:
       return copy;

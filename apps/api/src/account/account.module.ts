@@ -7,7 +7,7 @@ import { SessionService } from '../auth/session.service.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal, toMe, toProfile } from '../domain/mappers.js';
-import { findUser, latestInterview, listTrainingPlans, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
+import { findUser, latestInterview, loadActivities, listTrainingPlans, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
 import { listConsentHistory } from '../profile/profile.service.js';
 
 @Injectable()
@@ -18,7 +18,7 @@ export class AccountService {
   async export(user: AuthUser): Promise<ExportBundle> {
     const me = await findUser(this.db, user);
     if (!me) throw new NotFoundException('Conta não encontrada.');
-    const [interview, plans, workouts, progress, checkIns, meals, messages, notes, proposals, consentHistory, interviews] = await Promise.all([
+    const [interview, plans, workouts, progress, checkIns, meals, messages, notes, proposals, consentHistory, interviews, activities] = await Promise.all([
       latestInterview(this.db, user),
       listTrainingPlans(this.db, user),
       loadWorkouts(this.db, user),
@@ -30,6 +30,7 @@ export class AccountService {
       this.db.select().from(coachProposals).where(owned(coachProposals, user)).orderBy(desc(coachProposals.createdAt)),
       listConsentHistory(this.db, user),
       this.db.select().from(interviewResponses).where(owned(interviewResponses, user)).orderBy(asc(interviewResponses.version)),
+      loadActivities(this.db, user),
     ]);
     return exportSchema.parse({
       exportedAt: new Date().toISOString(),
@@ -40,6 +41,7 @@ export class AccountService {
       progress,
       checkIns,
       meals,
+      activities,
       coachMessages: messages.map(toCoachMessage),
       coachNotes: notes.map(toCoachNote),
       proposals: proposals.map(toCoachProposal),

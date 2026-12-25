@@ -1,9 +1,9 @@
 import {
-  checkInRequestSchema, createMealRequestSchema, interviewSchema, logSetRequestSchema, progressEntryRequestSchema,
+  checkInRequestSchema, createMealRequestSchema, createActivityRequestSchema, interviewSchema, logSetRequestSchema, progressEntryRequestSchema,
   completeWorkoutRequestSchema, registerRequestSchema, loginRequestSchema,
 } from '@linesfit/contracts';
 import type {
-  CheckIn, CoachMessage, CoachNote, CoachProposal, Consent, ConsentRequest, Interview, Me, Meal, MealItemInput, MealType,
+  Activity, CheckIn, CoachMessage, CoachNote, CoachProposal, Consent, ConsentRequest, Interview, Me, Meal, MealItemInput, MealType,
   MetricLine, MetricPoint, MuscleGroup, MuscleState, NutritionTargets, PlanDay, Profile, ProgressEntry,
   ProposalPayload, StatusSignal, TrainingPlan, TrainingPlanContent, Workout, WorkoutSet, LoadSuggestion,
   SendCoachMessageResponse, MealAnalysis, BodySnapshot, Measurements,
@@ -40,6 +40,7 @@ export interface MockState {
   proposals: CoachProposal[];
   notes: CoachNote[];
   focusMuscles: MuscleGroup[];
+  activities?: Activity[];
 }
 
 const STORAGE_KEY = 'linesfit-mock-v1';
@@ -879,8 +880,9 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
         nextWorkout: plan && day ? {
           planId: plan.id, day, suggestions: suggestionsFor(s, day), inProgressWorkoutId: inProgress?.id ?? null,
           completedToday: !!doneToday && !inProgress, adjustedForCheckIn: checkInAdjustment(checkIn),
+          cardio: (s.activities ?? []).some((a) => a.date === date) ? null : { kind: 'treadmill' as const, when: 'after' as const, minutes: 15, intensity: 'light' as const, reason: 'Melhora o fôlego sem atrapalhar a força.' },
         } : null,
-        nutrition: { ...totals, targets: s.targets },
+        nutrition: { ...totals, targets: s.targets, activityBonusKcal: 0 }, activities: (s.activities ?? []).filter((a) => a.date === date),
         latestCoachMessage: latest,
         unreadCoachMessages: s.messages.filter((m) => m.role === 'coach' && !m.readAt).length,
         pendingProposals: s.proposals.filter((p) => p.status === 'pending').length,
@@ -983,7 +985,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
     nutritionDay: (date) => run(() => {
       const s = authed();
       const meals = s.meals.filter((m) => localIsoDate(new Date(m.eatenAt)) === date).sort((a, b) => a.eatenAt.localeCompare(b.eatenAt));
-      return { date, targets: s.targets, totals: sumMacros(meals), meals };
+      return { date, targets: s.targets, activityBonusKcal: 0, totals: sumMacros(meals), meals };
     }),
 
     createMeal: (body) => run(() => {
@@ -1047,6 +1049,33 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       const frequent = s.meals.slice(-3).map((m) => ({ ...option(m.items.map(({ id: _id, ...it }) => it), m.id), mealType: m.mealType, times: 2 }));
       return { date: today, slots: s.targets ? slots : [], frequent, notes: [] };
     }),
+
+    nutritionWeek: () => run(() => {
+      const s = authed();
+      if (!s.targets) return { targets: null, days: [], notes: [] };
+      const days = Array.from({ length: 7 }, (_, d) => ({
+        date: localIsoDate(new Date(now().getTime() + d * 86_400_000)),
+        slots: MEAL_TEMPLATES.map((group, i) => {
+          const t = group[d % group.length]!;
+          const items = t.items.map(([id, g]) => mealItemFromFood(FOOD_BY_ID.get(id)!, g));
+          return { key: `${t.type}-${i}`, mealType: t.type, status: 'open' as const, options: [{ id: `${d}-${i}`, title: items.slice(0, 3).map((x) => x.name).join(', '), items, ...sumMacros(items) }] };
+        }),
+      }));
+      return { targets: s.targets, days, notes: [] };
+    }),
+
+    updateStatus: () => run(() => { authed(); return { current: 'demo', latest: null, available: false, canUpdate: false, notes: '', phase: 'idle' as const }; }),
+    applyUpdate: () => run(() => { authed(); return fail(409, 'Conflict', 'O app já está na versão mais nova.'); }),
+
+    createActivity: (body) => run(() => {
+      const s = authed();
+      const b = createActivityRequestSchema.parse(body);
+      const a: Activity = { id: uuid(), date: b.date ?? localIsoDate(now()), kind: b.kind, minutes: b.minutes, distanceKm: b.distanceKm ?? null, intensity: b.intensity, energyKcal: b.minutes * 8, createdAt: iso(now()) };
+      s.activities = [a, ...(s.activities ?? [])];
+      return a;
+    }, true),
+    listActivities: () => run(() => [...(authed().activities ?? [])].sort((a, b) => b.date.localeCompare(a.date))),
+    deleteActivity: (id) => run(() => { const s = authed(); s.activities = (s.activities ?? []).filter((a) => a.id !== id); }, true),
 
     foods: (q) => run(() => { authed(); return searchFoods(q); }),
     status: () => run(() => computeSignals(authed(), now())),
@@ -1123,7 +1152,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       const s = authed();
       return {
         exportedAt: iso(now()), me: s.me, profile: s.profile, plans: s.plans, workouts: s.workouts, progress: s.progress,
-        checkIns: s.checkIns, meals: s.meals, coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
+        checkIns: s.checkIns, meals: s.meals, activities: s.activities ?? [], coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
         consents: s.consents.map((c) => ({ purpose: c.purpose, decision: c.decision, documentVersion: c.documentVersion ?? '1.0', decidedAt: c.decidedAt ?? s.me.createdAt })),
         profileVersions: s.profile.interview ? [s.profile] : [],
       };

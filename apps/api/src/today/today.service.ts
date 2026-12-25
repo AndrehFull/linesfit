@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { todaySchema, type Today, type Workout } from '@linesfit/contracts';
 import type { Database } from '@linesfit/database';
-import { adjustDayForCheckIn, computeStatusSignals, streakWeeks, suggestLoads } from '@linesfit/engine';
+import { activityNote, adjustDayForCheckIn, computeStatusSignals, streakWeeks, suggestLoads } from '@linesfit/engine';
+import { cardioFor } from '../activities/cardio.js';
 import { CoachService } from '../coach/coach.service.js';
 import { greetingFor, localDate, localHour } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
@@ -23,12 +24,12 @@ export class TodayService {
 
   async today(user: AuthUser, now = new Date()): Promise<Today> {
     const date = localDate(user.timezone, now);
-    const [me, history, checkIn, meals, targets, latest, counters] = await Promise.all([
+    const [me, history, checkIn, meals, dayTargets, latest, counters] = await Promise.all([
       findUser(this.db, user),
       this.history.load(user, { now }),
       findCheckInByDate(this.db, user, date),
       loadMeals(this.db, user, { localDate: { date, timezone: user.timezone } }),
-      this.plans.currentNutritionTargets(user),
+      this.plans.dayTargets(user, date),
       this.coach.latestCoachMessage(user),
       this.coach.counters(user, now),
     ]);
@@ -50,7 +51,8 @@ export class TodayService {
       } else {
         const adjusted = adjustDayForCheckIn(nextPlanDay(plan, workouts), checkIn);
         day = adjusted.day;
-        note = adjusted.note;
+        const tired = completedToday ? null : activityNote(day, history?.activities ?? [], date);
+        note = [adjusted.note, tired].filter(Boolean).join(' ') || null;
       }
       nextWorkout = {
         planId: plan.id,
@@ -59,6 +61,7 @@ export class TodayService {
         inProgressWorkoutId: inProgress?.id ?? null,
         completedToday,
         adjustedForCheckIn: note,
+        cardio: history ? cardioFor(history) : null,
       };
     }
 
@@ -69,7 +72,8 @@ export class TodayService {
       signals: history ? computeStatusSignals(history) : [],
       checkIn,
       nextWorkout,
-      nutrition: { ...sumTotals(meals), targets },
+      nutrition: { ...sumTotals(meals), ...dayTargets },
+      activities: (history?.activities ?? []).filter((a) => a.date === date),
       latestCoachMessage: latest,
       unreadCoachMessages: counters.unread,
       pendingProposals: counters.pendingProposals,

@@ -2,14 +2,14 @@
  * Consultas de leitura reutilizáveis, sempre escopadas por tenant_id + user_id.
  * Usadas por services, export, HistoryService e (onda 2) ferramentas do coach.
  */
-import type { CheckIn, Meal, ProgressEntry, TrainingPlan, Workout } from '@linesfit/contracts';
+import type { Activity, CheckIn, Meal, ProgressEntry, TrainingPlan, Workout } from '@linesfit/contracts';
 import {
-  and, asc, checkIns, desc, eq, gte, inArray, interviewResponses, lt, mealItems, meals, progressEntries, sql,
+  activities, and, asc, checkIns, desc, eq, gte, inArray, interviewResponses, lt, mealItems, meals, progressEntries, sql,
   generatedPlans, users, workoutSets, workouts, type AnyPgColumn, type DbExecutor, type SQL,
 } from '@linesfit/database';
 import type { AuthUser } from '../common/types.js';
 import {
-  toCheckIn, toMeal, toNutritionTargets, toProgressEntry, toTrainingPlan, toWorkout,
+  toActivity, toCheckIn, toMeal, toNutritionTargets, toProgressEntry, toTrainingPlan, toWorkout,
   type InterviewRow, type MealItemRow, type PlanRow, type UserRow, type WorkoutRow, type WorkoutSetRow,
 } from './mappers.js';
 
@@ -133,6 +133,14 @@ export async function loadProgress(db: DbExecutor, user: Scope, q: { since?: Dat
   const query = db.select().from(progressEntries).where(and(...conditions)).orderBy(desc(progressEntries.recordedAt));
   const rows = q.limit ? await query.limit(q.limit) : await query;
   return rows.map(toProgressEntry);
+}
+
+/** Mais recentes primeiro. */
+export async function loadActivities(db: DbExecutor, user: Scope, q: { sinceDate?: string } = {}): Promise<Activity[]> {
+  const conditions: SQL[] = [owned(activities, user)];
+  if (q.sinceDate) conditions.push(gte(activities.date, q.sinceDate));
+  const rows = await db.select().from(activities).where(and(...conditions)).orderBy(desc(activities.date), desc(activities.createdAt));
+  return rows.map(toActivity);
 }
 
 export async function loadCheckIns(db: DbExecutor, user: Scope, q: { sinceDate?: string } = {}): Promise<CheckIn[]> {

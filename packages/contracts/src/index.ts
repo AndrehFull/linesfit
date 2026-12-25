@@ -12,6 +12,8 @@ export const healthResponseSchema = z.object({
   status: z.literal('ok'),
   service: z.literal('linesfit-api'),
   timestamp: z.iso.datetime(),
+  /** falso quando a instalação não aceita novas contas */
+  registrationOpen: z.boolean().optional(),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
@@ -331,6 +333,41 @@ export type CheckIn = z.infer<typeof checkInSchema>;
 /* Nutrição                                                            */
 /* ------------------------------------------------------------------ */
 
+export const activityKindSchema = z.enum(['run', 'treadmill', 'walk', 'bike', 'elliptical', 'swim', 'sport', 'other']);
+export type ActivityKind = z.infer<typeof activityKindSchema>;
+export const activityIntensitySchema = z.enum(['light', 'moderate', 'hard']);
+export type ActivityIntensity = z.infer<typeof activityIntensitySchema>;
+
+const activityFields = {
+  kind: activityKindSchema,
+  minutes: z.number().int().min(1).max(600),
+  distanceKm: z.number().min(0.1).max(300).nullable().optional(),
+  intensity: activityIntensitySchema,
+};
+
+/** Corrida, esteira, bike… tudo que não é o treino de força. */
+export const createActivityRequestSchema = z.object({
+  /** dia local; padrão = hoje */
+  date: isoDate.optional(),
+  ...activityFields,
+}).refine((a) => !a.distanceKm || a.distanceKm / (a.minutes / 60) <= (a.kind === 'bike' || a.kind === 'other' ? 70 : 25), {
+  message: 'Confira a distância e o tempo: a velocidade ficou alta demais.', path: ['distanceKm'],
+});
+export type CreateActivityRequest = z.infer<typeof createActivityRequestSchema>;
+
+export const activitySchema = z.object({
+  id: uuidSchema, date: isoDate, ...activityFields, distanceKm: z.number().nullable(),
+  /** gasto estimado além do repouso */
+  energyKcal: z.number().int(),
+  createdAt: isoDateTime,
+});
+export type Activity = z.infer<typeof activitySchema>;
+
+export const cardioSuggestionSchema = z.object({
+  kind: activityKindSchema, when: z.enum(['before', 'after']), minutes: z.number().int(), intensity: activityIntensitySchema, reason: z.string(),
+});
+export type CardioSuggestion = z.infer<typeof cardioSuggestionSchema>;
+
 export const nutritionTargetsSchema = z.object({
   energyKcal: z.number().int(),
   proteinGrams: z.number().int(),
@@ -492,9 +529,19 @@ export function mealItemFromFood(food: Food, grams: number, confidence: Confiden
   };
 }
 
+/** Plano alimentar: cardápio sugerido de hoje e dos próximos dias. */
+export const nutritionWeekSchema = z.object({
+  targets: nutritionTargetsSchema.nullable(),
+  days: z.array(z.object({ date: isoDate, slots: z.array(menuSlotSchema) })),
+  notes: z.array(z.string()),
+});
+export type NutritionWeek = z.infer<typeof nutritionWeekSchema>;
+
 export const nutritionDaySchema = z.object({
   date: isoDate,
+  /** já com activityBonusKcal somado */
   targets: nutritionTargetsSchema.nullable(),
+  activityBonusKcal: z.number().int().default(0),
   totals: z.object({ energyKcal: z.number(), proteinGrams: z.number(), carbohydrateGrams: z.number(), fatGrams: z.number() }),
   meals: z.array(mealSchema),
 });
@@ -592,6 +639,7 @@ export const proposalPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('new_block') }),
   z.object({ type: z.literal('reduce_days'), daysPerWeek: z.number().int().min(2).max(6) }),
   z.object({ type: z.literal('nutrition_target'), energyKcal: z.number().int().min(1000).max(6000), proteinGrams: z.number().int().min(40).max(400) }),
+  z.object({ type: z.literal('log_activity'), date: isoDate, ...activityFields }),
   z.object({ type: z.literal('none') }),
 ]);
 export type ProposalPayload = z.infer<typeof proposalPayloadSchema>;
@@ -668,8 +716,11 @@ export const todaySchema = z.object({
     inProgressWorkoutId: uuidSchema.nullable(),
     completedToday: z.boolean(),
     adjustedForCheckIn: z.string().nullable(),
+    /** cardio curto sugerido para hoje */
+    cardio: cardioSuggestionSchema.nullable().default(null),
   }).nullable(),
-  nutrition: nutritionDaySchema.shape.totals.extend({ targets: nutritionTargetsSchema.nullable() }),
+  nutrition: nutritionDaySchema.shape.totals.extend({ targets: nutritionTargetsSchema.nullable(), activityBonusKcal: z.number().int().default(0) }),
+  activities: z.array(activitySchema).default([]),
   latestCoachMessage: coachMessageSchema.nullable(),
   unreadCoachMessages: z.number().int(),
   pendingProposals: z.number().int(),
@@ -690,6 +741,7 @@ export const exportSchema = z.object({
   progress: z.array(progressEntrySchema),
   checkIns: z.array(checkInSchema),
   meals: z.array(mealSchema),
+  activities: z.array(activitySchema).default([]),
   coachMessages: z.array(coachMessageSchema),
   coachNotes: z.array(coachNoteSchema),
   proposals: z.array(coachProposalSchema),
@@ -703,6 +755,20 @@ export type ExportBundle = z.infer<typeof exportSchema>;
 /* ------------------------------------------------------------------ */
 /* Mapa de endpoints (referência para client e testes)                 */
 /* ------------------------------------------------------------------ */
+
+export const updatePhaseSchema = z.enum(['idle', 'requested', 'pulling', 'restarting', 'done', 'failed', 'rolled_back']);
+export type UpdatePhase = z.infer<typeof updatePhaseSchema>;
+
+export const updateStatusSchema = z.object({
+  current: z.string(),
+  latest: z.string().nullable(),
+  available: z.boolean(),
+  /** o atualizador está rodando neste servidor */
+  canUpdate: z.boolean(),
+  notes: z.string(),
+  phase: updatePhaseSchema,
+});
+export type UpdateStatus = z.infer<typeof updateStatusSchema>;
 
 export const API_ROUTES = {
   health: 'GET /v1/health',
@@ -728,6 +794,9 @@ export const API_ROUTES = {
   completeWorkout: 'POST /v1/workouts/:id/complete',
   addProgress: 'POST /v1/progress',
   listProgress: 'GET /v1/progress',
+  createActivity: 'POST /v1/activities',
+  listActivities: 'GET /v1/activities',
+  deleteActivity: 'DELETE /v1/activities/:id',
   checkIn: 'POST /v1/checkins',
   todayCheckIn: 'GET /v1/checkins/today',
   nutritionTargets: 'GET /v1/nutrition/targets',
@@ -737,6 +806,7 @@ export const API_ROUTES = {
   analyzeMeal: 'POST /v1/meals/analyze',
   describeMeal: 'POST /v1/meals/describe',
   nutritionMenu: 'GET /v1/nutrition/menu',
+  nutritionWeek: 'GET /v1/nutrition/week',
   foods: 'GET /v1/foods?q=',
   status: 'GET /v1/insights/status',
   body: 'GET /v1/insights/body',
@@ -749,6 +819,8 @@ export const API_ROUTES = {
   notes: 'GET /v1/coach/notes',
   deleteNote: 'DELETE /v1/coach/notes/:id',
   weeklyReview: 'POST /v1/coach/weekly-review',
+  updateStatus: 'GET /v1/system/update',
+  applyUpdate: 'POST /v1/system/update',
   export: 'GET /v1/account/export',
   deleteAccount: 'DELETE /v1/account',
 } as const;

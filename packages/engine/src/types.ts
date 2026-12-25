@@ -3,7 +3,7 @@
  * Não alterar assinaturas sem atualizar os dois lados.
  */
 import type {
-  Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
+  Activity, CardioSuggestion, Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
   MealAnalysis, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
   ProposalPayload, SafetySeverity, StatusSignal, TrainingPlan, TrainingPlanContent, Workout,
 } from '@linesfit/contracts';
@@ -22,6 +22,7 @@ export interface HistoryInput {
   checkIns: CheckIn[];
   meals: Meal[];
   nutritionTargets: NutritionTargets | null;
+  activities?: Activity[];
 }
 
 /* ---------------------------- Plano -------------------------------- */
@@ -128,6 +129,9 @@ export interface CoachContext {
   recentMessages: Array<{ role: 'user' | 'coach'; content: string; createdAt: string }>;
   todayCheckIn: CheckIn | null;
   nutritionToday: { targets: NutritionTargets | null; energyKcal: number; proteinGrams: number };
+  /** cardio e outras atividades recentes */
+  activities?: Activity[];
+  cardioToday?: CardioSuggestion | null;
   /** texto do usuário quando trigger = user_message */
   userText?: string;
   /** dados do evento (ex.: treino recém-concluído) */
@@ -162,6 +166,8 @@ export interface PeriodSummary {
   avgSleep: number | null;
   avgEnergy: number | null;
   painDays: Record<string, number>;
+  cardioMinutes: number;
+  cardioKm: number;
 }
 
 export interface HistoryHit { date: string; source: 'chat' | 'check_in' | 'workout'; text: string }

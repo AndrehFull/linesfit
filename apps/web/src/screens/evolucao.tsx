@@ -13,6 +13,7 @@ import { DecimalField } from '@/components/ui/inputs';
 import { Sheet } from '@/components/ui/Sheet';
 import { Hologram } from '@/components/hologram/Hologram';
 import { helixLook } from '@/components/hologram/looks';
+import { CardioHistoryCard } from '@/components/activity/Activity';
 import { Icon } from '@/components/ui/Icon';
 import { friendlyError } from '@/lib/api/errors';
 
@@ -42,6 +43,7 @@ export function EvolucaoScreen() {
         <div className="stack">
           {body.data ? <MusclePanel insights={body.data} selected={selected} onClear={() => setSelected(null)} /> : <Skeleton height={160} radius={18} />}
           <WeightCard insights={body.data} progress={progress.data} loading={progress.loading} error={progress.error} onAdd={() => setSheet(true)} />
+          <CardioHistoryCard />
           <MeasuresCard progress={progress.data} onAdd={() => setSheet(true)} />
           {body.data ? <LinesCard lines={body.data.lines} /> : null}
         </div>

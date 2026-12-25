@@ -65,6 +65,10 @@ O briefing diário (7h), a revisão semanal (domingo, 20h) e a varredura de aler
 
 Os testes da API usam o banco `linesfit_test`; crie-o uma vez com `docker compose exec postgres createdb -U linesfit linesfit_test`.
 
+## Produção
+
+Instalação na VPS, botão de atualização e cópias do banco: [docs/deploy.md](docs/deploy.md).
+
 ## Organização
 
 ```text

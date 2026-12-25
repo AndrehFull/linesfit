@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { interviewSchema, type Meal, type MealOption, type MealType, type NutritionMenu } from '@linesfit/contracts';
+import { interviewSchema, type Meal, type MealOption, type MealType, type NutritionMenu, type NutritionWeek } from '@linesfit/contracts';
 import { buildMenu } from '@linesfit/engine';
 import { coachNotes, type Database } from '@linesfit/database';
 import { daysAgo, localDate } from '../common/time.js';
@@ -17,10 +17,25 @@ const MAX_FREQUENT = 8;
 export class MenuService {
   constructor(@InjectDb() private readonly db: Database, private readonly plans: PlansService) {}
 
+  /** Hoje (já ajustado ao que foi comido) e os próximos 6 dias. */
+  async week(user: AuthUser, now = new Date()): Promise<NutritionWeek> {
+    const [today, targets, interviewRow, notes] = await Promise.all([
+      this.menu(user, now), this.plans.currentNutritionTargets(user), latestInterview(this.db, user),
+      this.db.select({ content: coachNotes.content }).from(coachNotes).where(owned(coachNotes, user)),
+    ]);
+    if (!targets || !interviewRow) return { targets, days: [], notes: [] };
+    const interview = interviewSchema.parse(interviewRow.responses);
+    const next = Array.from({ length: 6 }, (_, i) => {
+      const date = new Date(Date.parse(`${today.date}T12:00:00Z`) + (i + 1) * 86_400_000).toISOString().slice(0, 10);
+      return { date, slots: buildMenu({ date, targets, mealsPerDay: interview.mealsPerDay, restrictions: interview.dietaryRestrictions, notes: notes.map((n) => n.content), eaten: [] }).slots };
+    });
+    return { targets, days: [{ date: today.date, slots: today.slots }, ...next], notes: today.notes };
+  }
+
   async menu(user: AuthUser, now = new Date()): Promise<NutritionMenu> {
     const date = localDate(user.timezone, now);
-    const [targets, interviewRow, recent, notes] = await Promise.all([
-      this.plans.currentNutritionTargets(user),
+    const [{ targets }, interviewRow, recent, notes] = await Promise.all([
+      this.plans.dayTargets(user, date),
       latestInterview(this.db, user),
       loadMeals(this.db, user, { since: daysAgo(FREQUENT_DAYS, now) }),
       this.db.select({ content: coachNotes.content }).from(coachNotes).where(owned(coachNotes, user)),

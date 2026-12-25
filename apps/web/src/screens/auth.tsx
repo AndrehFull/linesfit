@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { USE_MOCKS } from '@/lib/api';
 import { friendlyError } from '@/lib/api/errors';
-import { clearCache, useMutation } from '@/lib/api/hooks';
+import { clearCache, useApi, useMutation } from '@/lib/api/hooks';
 import { Button } from '@/components/ui/primitives';
 import { TextField } from '@/components/ui/inputs';
 import { Icon } from '@/components/ui/Icon';
@@ -23,6 +23,7 @@ export function LoginScreen() {
       router.replace(me.onboardingCompleted ? '/' : '/onboarding');
     },
   });
+  const health = useApi('health', (api) => api.health());
   const emailError = touched && !EMAIL_RE.test(email) ? 'Informe um e-mail válido' : null;
 
   const submit = (e: FormEvent) => {
@@ -45,7 +46,7 @@ export function LoginScreen() {
       <TextField label="Senha" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={touched && !password ? 'Informe a senha' : null} required />
       {login.error ? <p className="field__error" role="alert">{friendlyError(login.error)}</p> : null}
       <Button type="submit" variant="primary" size="lg" block loading={login.pending}>Entrar</Button>
-      <p className="center small muted">Ainda não tem conta? <Link href="/criar-conta">Criar conta</Link></p>
+      {health.data?.registrationOpen === false ? null : <p className="center small muted">Ainda não tem conta? <Link href="/criar-conta">Criar conta</Link></p>}
     </form>
   );
 }
