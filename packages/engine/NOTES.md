@@ -8,7 +8,7 @@
 4. **`CheckIn.soreness`**: assumido 1 = sem dor muscular, 5 = muito dolorido (score de recuperação usa `6 − soreness`).
 5. **Exercícios isométricos** (prancha, prancha lateral, suspensão, caminhada do fazendeiro): `PlanExercise` não tem campo de duração; reps = segundos (20–45) e `notes` explica.
 6. **`adjustDayForCheckIn` não recebe a entrevista**: a troca por dor só usa alternativas disponíveis em *todos* os ambientes do exercício original (`alt.equipment ⊇ original.equipment`), garantindo compatibilidade de equipamento.
-7. **`LlmResponse.provider`**: `openrouter` ou `openrouter:<upstream>` quando o OpenRouter informa o provedor real.
+7. **`LlmResponse.provider`**: `kie`, `openrouter` ou `openrouter:<upstream>` quando o OpenRouter informa o provedor real.
 8. **`createMockLlm`**: uma entrada do script com `name: '__throw__'` (`MOCK_THROW`) faz a chamada rejeitar com `content` como mensagem (simula erro/timeout). O client retornado expõe `calls` para inspeção.
 9. **Segurança – flag**: em `urgent/blocking` o agente chama `flagSafety` uma vez, com `rule` = ids das regras unidos por vírgula e `context` = primeiros 200 caracteres do texto.
 10. **"Dor no peito" com contexto muscular** (supino, crucifixo, "dor muscular", "treinei peito") é rebaixada a `warning` (`chest_muscle_pain`), exceto se houver sinal cardíaco (braço esquerdo, irradiação, suor frio, falta de ar), que mantém `urgent`.

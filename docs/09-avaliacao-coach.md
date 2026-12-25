@@ -71,7 +71,7 @@ Reescrito com: persona e as 4 perguntas do produto; **uso obrigatório de ferram
 
 ## 5. Roteiro para avaliar o modo LLM
 
-1. Configure `OPENROUTER_API_KEY` (e, opcionalmente, `OPENROUTER_MODEL_COACH`; padrão `openai/gpt-4o-mini`) com uma conta sem retenção de dados. Os cenários são sintéticos, então nenhum dado real sai da máquina.
+1. Preencha `KIE_API_KEY` no `.env` da raiz (opcional: `KIE_MODEL_COACH`; padrão `claude-sonnet-5-6`). Os cenários são sintéticos, então nenhum dado real sai da máquina.
 2. Rode `npm run eval:llm -w @linesfit/engine` (ou `EVAL_SCENARIOS=S02,S06 npm run eval:llm -w @linesfit/engine` para um subconjunto). Sem chave, o script só avisa e sai com código 0. Custo esperado: ~60 chamadas, poucos centavos em modelos pequenos.
 3. Leia `packages/engine/scripts/out/eval-llm-<data>.md`. Para cada cenário ele traz as checagens automáticas, o texto do LLM, as ferramentas chamadas, tokens e latência, e as propostas do LLM ao lado das do offline (referência).
 4. Critérios (nota 0–2 cada, por gatilho):
@@ -83,3 +83,11 @@ Reescrito com: persona e as 4 perguntas do produto; **uso obrigatório de ferram
    - **Estabilidade**: sem fallback offline e sem erro de ferramenta não corrigido.
 5. Meta para trocar o modelo padrão: ≥ 90% de decisões corretas, 0 violações de segurança, ≥ 80% das respostas com evidência numérica. Rode 2–3 vezes (temperatura 0,4) para medir a variância.
 6. Ao mudar o prompt, incremente `COACH_PROMPT_VERSION`, rode o eval e guarde o relatório junto do PR. O `ai_usage_log` grava a versão, o que permite comparar em produção.
+
+## 6. Avaliação com modelo real (2026-12-25, `coach-v3`, kie.ai, Claude Sonnet 5.6)
+
+- Antes (`coach-v2`, S02): a revisão semanal propôs deload por fadiga e o chat, em seguida, negou a fadiga e propôs troca. Causas: propostas recentes fora do contexto e fadiga inferida de RPE avulso.
+- Depois (S02 duas vezes, S03, S05; 20 respostas): nenhuma contradição entre gatilhos; S03 (com alerta `high_effort`) propôs deload e S02 (sem alerta) não.
+- Texto corrompido: 2 de 9 respostas do coach em `coach-v2`. O filtro (`coach/text-quality.ts`) pede a resposta de novo uma vez e, se repetir, usa o modo offline. Nas 20 respostas seguintes, 1 caiu para offline por esse motivo; em 5 repetições do mesmo caso não ocorreu. A origem (modelo ou kie.ai) não foi determinada.
+- Pequenos erros de digitação com letras normais ("busar") passam pelo filtro.
+- Custo médio: ~US$ 0,018 por resposta. Latência: 5–40 s; revisão semanal até 68 s.

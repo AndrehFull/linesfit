@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { createOpenRouterClient, type LlmClient } from '@linesfit/engine';
+import { createKieClient, createOpenRouterClient, type LlmClient } from '@linesfit/engine';
 import { AppConfig } from '../config/app-config.js';
 
 /**
- * Fornece os clientes de LLM (coach e visão). Sem OPENROUTER_API_KEY → null (modo offline).
+ * Fornece os clientes de LLM (coach e visão). kie.ai por padrão, OpenRouter como alternativa. Sem chave → null (modo offline).
  * Testes sobrescrevem com `app.get(LlmRegistry).override({ coach: createMockLlm([...]) })`.
  */
 @Injectable()
@@ -12,15 +12,12 @@ export class LlmRegistry {
   private visionClient: LlmClient | null;
 
   constructor(config: AppConfig) {
-    const { apiKey, coachModel, visionModel, baseUrl, timeoutMs } = config.openRouter;
-    const make = (model: string): LlmClient | null =>
-      apiKey
-        ? createOpenRouterClient({
-          apiKey, model, appName: 'LinesFit',
-          ...(baseUrl ? { baseUrl } : {}),
-          ...(timeoutMs ? { timeoutMs } : {}),
-        })
-        : null;
+    const { provider, apiKey, coachModel, visionModel, baseUrl, timeoutMs } = config.ai;
+    const make = (model: string): LlmClient | null => {
+      if (!apiKey) return null;
+      const options = { apiKey, model, ...(baseUrl ? { baseUrl } : {}), ...(timeoutMs ? { timeoutMs } : {}) };
+      return provider === 'kie' ? createKieClient(options) : createOpenRouterClient({ ...options, appName: 'LinesFit' });
+    };
     this.coachClient = make(coachModel);
     this.visionClient = make(visionModel);
   }

@@ -44,7 +44,7 @@ export const FOODS: readonly Food[] = Object.freeze([
   f('contrafile-grelhado', 'Contrafilé grelhado', ['contra file', 'contrafile', 'bife ancho'], 278, 32.4, 0.0, 15.5, '1 bife médio', 100),
   f('picanha-grelhada', 'Picanha grelhada', ['picanha', 'churrasco'], 289, 26.4, 0.0, 19.5, '2 fatias', 100),
   f('acem-cozido', 'Acém cozido', ['acem', 'carne de panela'], 215, 27.3, 0.0, 10.9, '1 pedaço médio', 100),
-  f('frango-peito-grelhado', 'Peito de frango grelhado', ['frango', 'frango grelhado', 'peito de frango', 'file de frango'], 159, 32.0, 0.0, 2.5, '1 filé médio', 120),
+  f('frango-peito-grelhado', 'Peito de frango grelhado', ['frango', 'frango grelhado', 'peito de frango', 'file de frango', 'file de frango grelhado'], 159, 32.0, 0.0, 2.5, '1 filé médio', 120),
   f('frango-coxa-assada', 'Coxa de frango assada', ['coxa de frango', 'sobrecoxa'], 215, 28.5, 0.0, 10.4, '1 coxa', 90),
   f('frango-desfiado', 'Frango desfiado', ['frango cozido', 'frango desfiado'], 163, 31.5, 0.0, 3.2, '3 colheres de sopa', 75),
   f('carne-porco-lombo', 'Lombo de porco assado', ['lombo', 'porco', 'carne de porco'], 210, 35.7, 0.0, 6.4, '1 fatia média', 100),
@@ -58,6 +58,10 @@ export const FOODS: readonly Food[] = Object.freeze([
   f('omelete', 'Omelete simples', ['omelete', 'ovos mexidos', 'ovo mexido'], 190, 12.5, 1.0, 15.0, '2 ovos', 110),
   f('presunto', 'Presunto cozido', ['presunto'], 94, 14.3, 2.1, 2.7, '2 fatias', 30),
   f('peito-peru', 'Peito de peru defumado', ['peito de peru', 'peru'], 98, 18.0, 2.0, 2.0, '2 fatias', 30),
+
+  // Proteínas vegetais
+  f('tofu', 'Tofu', ['tofu', 'queijo de soja'], 64, 6.6, 2.1, 4.0, '1 fatia média', 50),
+  f('proteina-soja-hidratada', 'Proteína de soja hidratada', ['proteina de soja', 'soja texturizada', 'pts', 'carne de soja'], 113, 17.0, 10.0, 0.4, '4 colheres de sopa', 100),
 
   // Leite e derivados
   f('leite-integral', 'Leite integral', ['leite'], 61, 3.2, 4.7, 3.3, '1 copo', 200),

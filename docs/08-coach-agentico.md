@@ -1,6 +1,6 @@
 # Coach agêntico, holograma e V1 executável
 
-> Este documento substitui decisões anteriores onde houver conflito: o V1 passa a ter **coach agêntico contínuo**, **visual high tech escuro com holograma do corpo** e **OpenRouter** como gateway de modelos.
+> Este documento substitui decisões anteriores onde houver conflito: o V1 passa a ter **coach agêntico contínuo**, **visual high tech escuro com holograma do corpo** e **kie.ai** como gateway de modelos.
 
 ## 1. Visão
 
@@ -19,10 +19,10 @@ Perguntas que o app responde todo dia:
 |---|---|---|
 | Métricas | `packages/engine` (determinístico, testado) | volume semanal por músculo, e1RM, tendência de peso (EMA), TDEE adaptativo, aderência, alertas |
 | Decisão base | `packages/engine` | gerador de plano por template, progressão dupla, regras de troca/deload, metas de macros |
-| Interpretação | Coach (LLM via OpenRouter) | prioriza, explica, conversa, escreve propostas e notas de memória |
+| Interpretação | Coach (LLM via kie.ai) | prioriza, explica, conversa, escreve propostas e notas de memória |
 | Persistência | `apps/api` + PostgreSQL | toda memória do coach mora no banco |
 
-O app **funciona sem chave de IA**: se `OPENROUTER_API_KEY` não existir, o coach usa o modo `offline` (regras + templates em pt-BR). Isso garante testes determinísticos.
+O app **funciona sem chave de IA**: se não houver chave (`KIE_API_KEY`), o coach usa o modo `offline` (regras + templates em pt-BR). Isso garante testes determinísticos.
 
 O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que o usuário aceita ou rejeita.
 
@@ -42,7 +42,7 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 
 1. API monta `CoachContext` (perfil, plano ativo, sinais de status, alertas, notas de memória, últimas mensagens, resumo do dia).
 2. `runCoachAgent({ trigger, context, tools, llm, maxSteps: 6 })`.
-3. O LLM pode chamar ferramentas (tool calling, formato OpenAI/OpenRouter):
+3. O LLM pode chamar ferramentas (tool calling, convertido pelo client de cada provedor):
    - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_check_ins`, `get_active_plan`, `get_metrics`;
    - escrita: `save_memory_note`, `create_proposal`, `flag_safety`.
 4. Antes do LLM, `screenUserText` (engine) detecta sinais de risco (dor aguda, sintomas cardíacos, transtorno alimentar, autolesão). Severidade `urgent`/`blocking` → resposta de segurança fixa, flag salva, sem prescrição.
@@ -75,14 +75,14 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 
 ## 8. Direção visual
 
-Escuro, frio, preciso. Fundo `#05070D`, superfícies de vidro `rgba(255,255,255,0.04)` com borda `rgba(120,200,255,0.12)`, acento ciano `#3DE0FF`, secundário violeta `#8B7CFF`, sucesso `#3DFFB0`, atenção `#FFC24D`, risco `#FF5C7A`. Tipografia: Space Grotesk (display/números), Inter (texto), IBM Plex Mono (metadados). A linha continua sendo dado real, nunca ornamento sem dado.
+Escuro e preciso, com linguagem iOS. **Duas camadas:** conteúdo em superfícies calmas, sem borda nem brilho; vidro (desfoque + luz na borda) só no que flutua: menu, painéis, avisos, caixa de mensagem. O high tech fica no holograma e nos dados. Uma família tipográfica (San Francisco na Apple, Inter nos demais). Ciano `#5AD1F5` só para ação e dado; status em verde, âmbar e vermelho. Evitar: rótulos em caixa alta, fonte monoespaçada, neon em bordas, grade no fundo, frases motivacionais. A linha continua sendo dado real, nunca ornamento sem dado. Tokens em `apps/web/src/styles/tokens.css`.
 
-## 9. Modelos (OpenRouter)
+## 9. Modelos (kie.ai)
 
-- Gateway: `AiGateway` interno → OpenRouter (`https://openrouter.ai/api/v1/chat/completions`, formato OpenAI). Trocar de fornecedor = trocar só o client.
-- Variáveis: `OPENROUTER_API_KEY`, `OPENROUTER_MODEL_COACH`, `OPENROUTER_MODEL_VISION`.
+- Gateway: `LlmRegistry` → kie.ai (`https://api.kie.ai/anthropic/v1/messages`, formato Anthropic Messages). OpenRouter continua disponível como alternativa. Trocar de fornecedor = trocar só o client.
+- Variáveis: `KIE_API_KEY`, `KIE_MODEL_COACH`, `KIE_MODEL_VISION` (ou as `OPENROUTER_*`, se `KIE_API_KEY` estiver vazia).
 - Requisitos por tarefa: coach precisa de tool calling; refeição/scan precisam de visão.
-- Privacidade: configurar a conta para provedores sem retenção de dados; fotos nunca são persistidas sem opt-in.
+- Privacidade: o kie.ai declara logs por 2 meses e não esclarece o uso das conversas (risco aceito em 2026-12-25); fotos nunca são persistidas sem opt-in.
 
 ## 10. Escopo do V1 executável
 
@@ -104,9 +104,16 @@ Fora do V1: push nativo (fica inbox no app), scan 3D por foto, pagamento.
 ```text
 packages/contracts   schemas zod da API (fonte única de tipos web ↔ api)
 packages/database    schema drizzle + migrations
-packages/engine      métricas, regras, catálogo, alimentos, segurança, agente, OpenRouter
+packages/engine      métricas, regras, catálogo, alimentos, segurança, agente, clients kie.ai e OpenRouter
 apps/api             NestJS: auth, domínio, coach, scheduler
 apps/web             Next.js PWA: telas, holograma, client tipado
 ```
 
 Testes: `vitest` em cada pacote; API testada contra Postgres real (`linesfit_test`); web com testes de componentes críticos e smoke e2e.
+
+## Cardápio e registro de refeições
+
+- **Cardápio do dia** (`packages/engine/src/menu.ts`, `GET /v1/nutrition/menu`): calculado, sem IA e sem salvar nada. Combina pratos brasileiros comuns, ajusta as porções em medida caseira para bater as metas, varia por dia e encolhe ou aumenta as próximas refeições conforme o que já foi comido. Evita o que a entrevista e as notas do coach mandam evitar (na dúvida, tira o alimento).
+- **Medidas caseiras** (`portionUnit`, `formatPortion` em `packages/contracts`): colher, concha, filé, fatia, unidade. Gramas continuam disponíveis para quem pesa.
+- **Registro**: "Comi isso" (um toque), repetir, frase livre (`POST /v1/meals/describe`) ou foto. Frases que a tabela entende por completo não usam IA; o resto pede consentimento `ai_analysis`.
+- **Menos avisos**: o coach comenta no máximo uma refeição por dia, o jantar. A ferramenta `get_nutrition_day` devolve o cardápio de hoje para ele sugerir o mesmo que o app mostra.

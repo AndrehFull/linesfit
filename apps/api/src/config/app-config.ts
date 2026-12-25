@@ -10,6 +10,11 @@ const envSchema = z.object({
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().min(1).default(15),
   BODY_LIMIT: z.string().default('10mb'),
   LOG_REQUESTS: z.enum(['true', 'false']).optional(),
+  KIE_API_KEY: z.string().optional(),
+  KIE_MODEL_COACH: z.string().optional(),
+  KIE_MODEL_VISION: z.string().optional(),
+  KIE_BASE_URL: z.string().optional(),
+  KIE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).optional(),
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_MODEL_COACH: z.string().optional(),
   OPENROUTER_MODEL_VISION: z.string().optional(),
@@ -19,8 +24,16 @@ const envSchema = z.object({
   PROPOSAL_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
 
-export const DEFAULT_COACH_MODEL = 'anthropic/claude-sonnet-5.6';
+export const DEFAULT_COACH_MODEL = { kie: 'claude-sonnet-5-6', openrouter: 'anthropic/claude-sonnet-5.6' } as const;
 
+export interface AiConfig {
+  provider: 'kie' | 'openrouter';
+  apiKey: string | null;
+  coachModel: string;
+  visionModel: string;
+  baseUrl: string | null;
+  timeoutMs: number | null;
+}
 
 /** Configuração tipada lida do ambiente (uma vez, no boot). */
 export class AppConfig {
@@ -34,7 +47,7 @@ export class AppConfig {
   readonly loginWindowMs: number;
   readonly bodyLimit: string;
   readonly logRequests: boolean;
-  readonly openRouter: { apiKey: string | null; coachModel: string; visionModel: string; baseUrl: string | null; timeoutMs: number | null };
+  readonly ai: AiConfig;
   readonly schedulerEnabled: boolean;
   readonly proposalExpiryDays: number;
 
@@ -55,13 +68,19 @@ export class AppConfig {
     this.loginWindowMs = e.LOGIN_WINDOW_MINUTES * 60 * 1000;
     this.bodyLimit = e.BODY_LIMIT;
     this.logRequests = e.LOG_REQUESTS ? e.LOG_REQUESTS === 'true' : e.NODE_ENV !== 'test';
-    const coachModel = e.OPENROUTER_MODEL_COACH || DEFAULT_COACH_MODEL;
-    this.openRouter = {
-      apiKey: e.OPENROUTER_API_KEY || null,
+    // kie.ai é o padrão; o OpenRouter só entra quando é a única chave preenchida
+    const provider = !e.KIE_API_KEY && e.OPENROUTER_API_KEY ? 'openrouter' : 'kie';
+    const v = provider === 'kie'
+      ? { key: e.KIE_API_KEY, coach: e.KIE_MODEL_COACH, vision: e.KIE_MODEL_VISION, url: e.KIE_BASE_URL, timeout: e.KIE_TIMEOUT_MS }
+      : { key: e.OPENROUTER_API_KEY, coach: e.OPENROUTER_MODEL_COACH, vision: e.OPENROUTER_MODEL_VISION, url: e.OPENROUTER_BASE_URL, timeout: e.OPENROUTER_TIMEOUT_MS };
+    const coachModel = v.coach || DEFAULT_COACH_MODEL[provider];
+    this.ai = {
+      provider,
+      apiKey: v.key || null,
       coachModel,
-      visionModel: e.OPENROUTER_MODEL_VISION || coachModel,
-      baseUrl: e.OPENROUTER_BASE_URL || null,
-      timeoutMs: e.OPENROUTER_TIMEOUT_MS ?? null,
+      visionModel: v.vision || coachModel,
+      baseUrl: v.url || null,
+      timeoutMs: v.timeout ?? null,
     };
     this.schedulerEnabled = e.SCHEDULER_ENABLED ? e.SCHEDULER_ENABLED === 'true' : e.NODE_ENV !== 'test';
     this.proposalExpiryDays = e.PROPOSAL_EXPIRY_DAYS;

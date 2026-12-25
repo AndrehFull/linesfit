@@ -99,6 +99,8 @@ export function recordingTools(overrides: Partial<CoachToolHandlers> = {}): Reco
   const base: CoachToolHandlers = {
     async getRecentWorkouts() { calls.push('getRecentWorkouts'); return [workout(daysAgo(1), { 'barbell-bench-press': [{ load: 60, reps: 10, rpe: 8 }] })]; },
     async getExerciseHistory() { calls.push('getExerciseHistory'); return [{ date: '2026-12-20', topSet: '60 kg × 10', e1rm: 80 }]; },
+    async getPeriodSummary() { calls.push('getPeriodSummary'); return []; },
+    async searchHistory() { calls.push('searchHistory'); return []; },
     async getProgress() { calls.push('getProgress'); return [weighIn(daysAgo(1), 80)]; },
     async getNutritionDay() { calls.push('getNutritionDay'); return { energyKcal: 1500, proteinGrams: 90, carbohydrateGrams: 150, fatGrams: 50, targets: TARGETS }; },
     async getCheckIns() { calls.push('getCheckIns'); return [checkIn('2026-12-23')]; },

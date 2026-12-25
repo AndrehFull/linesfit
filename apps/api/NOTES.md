@@ -27,7 +27,11 @@ inclusive `@linesfit/contracts`/`database`/`engine`. `dev` = `node --watch`; `st
 
 | Var | Padrão | Uso |
 |---|---|---|
-| `OPENROUTER_API_KEY` | — | sem ela, coach e foto rodam **offline** |
+| `KIE_API_KEY` | — | sem ela (e sem OpenRouter), coach e foto rodam **offline** |
+| `KIE_MODEL_COACH` | `claude-sonnet-5-6` | modelo do coach |
+| `KIE_MODEL_VISION` | = modelo do coach | análise de refeição por foto |
+| `KIE_BASE_URL`, `KIE_TIMEOUT_MS` | engine | override do gateway |
+| `OPENROUTER_API_KEY` | — | alternativa, usada só com `KIE_API_KEY` vazia |
 | `OPENROUTER_MODEL_COACH` | `anthropic/claude-sonnet-5.6` | modelo do coach (precisa tool calling) |
 | `OPENROUTER_MODEL_VISION` | = modelo do coach | análise de refeição por foto |
 | `OPENROUTER_BASE_URL`, `OPENROUTER_TIMEOUT_MS` | engine | override do gateway |
@@ -105,14 +109,14 @@ Querystrings ainda fora do contrato: `GET /workouts?limit&status`, `GET /progres
   recentes; máx. 200 notas por usuário; o engine limita escrita por execução (3 notas, 2 propostas, 2 flags) e 8 ferramentas por passo.
   Meta `nutrition_target` aceita nunca fica abaixo do piso de segurança (`energyFloorKcal` do engine).
 - **Logs**: `safeErrorMessage` remove `params:` de `DrizzleQueryError` (traziam conteúdo do usuário) no filtro de 500, eventos do coach,
-  scheduler e ai_usage. A chave OpenRouter é redigida pelo client do engine.
+  scheduler e ai_usage. A chave de IA é redigida pelo client do engine.
 - **Exclusão**: teste garante zero linhas com o `tenant_id` em todas as tabelas após `DELETE /account`.
 
 
 ## Coach (arquitetura)
 
 - `CoachService.run(user, trigger, extras)` monta `CoachContext` (sinais, alertas, notas, últimas 12 mensagens, check-in e nutrição de hoje),
-  ferramentas de `CoachToolsFactory` (inclui `getMetrics`), LLM de `LlmRegistry` (OpenRouter ou null → offline) e chama `runCoachAgent`.
+  ferramentas de `CoachToolsFactory` (inclui `getMetrics`), LLM de `LlmRegistry` (kie.ai, OpenRouter ou null → offline) e chama `runCoachAgent`.
   Salva mensagens, vincula `proposalIds` à última mensagem do coach, grava `ai_usage_log` (provider `offline` quando sem LLM; `succeeded=false`
   quando o LLM falhou e caiu para offline) e associa `ai_run_id` a mensagens e propostas.
 - `LlmRegistry.override({ coach, vision })` troca os clientes em runtime (testes usam `createMockLlm`).
@@ -137,3 +141,9 @@ Também remove sessões expiradas. Sem `ScheduleModule` (SCHEDULER_ENABLED=false
 - Coach em segundo plano roda no processo da API; se a latência/volume crescer, mover para fila (BullMQ), como previsto no doc 04.
 - Fim do deload: hoje o usuário volta via proposta `new_block` (alerta `block_finished`) ou `generate`; não há reversão automática.
 - Objetos de foto (R2) ainda não existem; quando houver, `DELETE /account` deve removê-los antes do cascade.
+
+## Memória de longo prazo do coach
+
+- Contexto: 12 mensagens de conversa + 3 avisos automáticos (cotas separadas); até 40 notas, com vaga garantida para lesão/objetivo/nutrição (até 30); propostas dos últimos 21 dias (até 6).
+- `save_memory_note` com `replaces` atualiza a nota no lugar. O teto continua 200 notas.
+- `get_period_summary` calcula semanas/meses na hora a partir dos registros (nada é gravado). `search_history` busca texto em mensagens do usuário e anotações de check-in e treino.

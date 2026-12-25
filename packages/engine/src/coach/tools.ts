@@ -5,6 +5,7 @@ import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft 
 import { findExercise } from '../catalog.js';
 import { formatPerformance } from '../progression.js';
 import { localDate } from '../util.js';
+import { looksGarbled } from './text-quality.js';
 import { energyFloorKcal } from '../nutrition.js';
 
 export const toolArgSchemas = {
@@ -13,11 +14,18 @@ export const toolArgSchemas = {
   get_progress: z.object({ days: z.number().int().min(1).max(365).default(30) }),
   get_nutrition_day: z.object({ date: isoDate.optional().describe('YYYY-MM-DD; padrão: hoje') }),
   get_check_ins: z.object({ days: z.number().int().min(1).max(60).default(7) }),
+  get_period_summary: z.object({
+    months: z.number().int().min(1).max(18).default(6),
+    endMonthsAgo: z.number().int().min(0).max(120).default(0).describe('0 = até hoje; 12 = período que terminou há 12 meses'),
+    bucket: z.enum(['week', 'month']).default('month').describe('week só até 3 meses'),
+  }),
+  search_history: z.object({ query: z.string().trim().min(3).max(60), limit: z.number().int().min(1).max(20).default(10) }),
   get_active_plan: z.object({}),
   get_metrics: z.object({}),
   save_memory_note: z.object({
     category: coachNoteSchema.shape.category,
     content: z.string().trim().min(3).max(300),
+    replaces: z.string().regex(/^n\d+$/).optional().describe('código da nota de memory que ficou desatualizada, ex.: n3'),
   }),
   create_proposal: z.object({
     kind: proposalKindSchema,
@@ -39,11 +47,13 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   get_recent_workouts: 'Lista os treinos mais recentes do usuário com séries (carga × reps @RPE).',
   get_exercise_history: 'Histórico de um exercício (id do catálogo): melhor série e e1RM por sessão.',
   get_progress: 'Pesagens e medidas corporais dos últimos N dias.',
-  get_nutrition_day: 'Totais de calorias/macros de um dia e as metas.',
+  get_nutrition_day: 'Totais de calorias/macros de um dia e as metas. Para hoje traz também suggestedMenu: o cardápio que o app mostra para as refeições que faltam (use-o ao sugerir o que comer).',
   get_check_ins: 'Check-ins diários (sono, energia, dor muscular, estresse, locais de dor) dos últimos N dias.',
+  get_period_summary: 'Resumo por mês ou semana: treinos, melhores e1RM, peso médio, calorias/proteína médias, sono, energia e dias com dor. Use para comparar com meses atrás.',
+  search_history: 'Busca uma palavra-chave (ex.: "ombro") nas mensagens antigas do usuário e nas anotações de check-ins e treinos, dos registros mais antigos aos mais novos.',
   get_active_plan: 'Plano de treino ativo completo (dias, exercícios, séries e faixas de reps).',
   get_metrics: 'Sinais de status, alertas e estado de cada grupo muscular calculados pelo engine.',
-  save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros.',
+  save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros. Se o fato muda algo que já está em memory, informe replaces.',
   create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none → other). exerciseIds devem existir no catálogo e no plano.',
   flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
 };
@@ -153,6 +163,9 @@ export function maxSeverity(a: SafetySeverity | null, b: SafetySeverity | null):
   return SEV_RANK[a] >= SEV_RANK[b] ? a : b;
 }
 
+/** sem isto o modelo escreve "sono 4/10" para uma nota 4 de 5 */
+export const CHECK_IN_SCALES = 'sono, energia, dor muscular e estresse vão de 1 a 5';
+
 const MAX_RESULT_CHARS = 6000;
 
 /**
@@ -184,6 +197,7 @@ export async function executeTool(name: string, rawArgs: string, tools: CoachToo
     return fail('argumentos inválidos; corrija e chame novamente', { issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
   }
   if (toolName in MAX_WRITES_PER_RUN) {
+    if (looksGarbled(JSON.stringify(parsed.data), JSON.stringify(context))) return fail('o texto veio com caracteres corrompidos; reescreva em português e chame de novo');
     const limit = MAX_WRITES_PER_RUN[toolName as keyof typeof MAX_WRITES_PER_RUN];
     const used = toolName === 'save_memory_note' ? state.noteIds.length
       : toolName === 'create_proposal' ? state.proposalIds.length
@@ -228,7 +242,16 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
     case 'get_check_ins': {
       const a = args as z.infer<typeof toolArgSchemas.get_check_ins>;
       const list = await tools.getCheckIns({ days: a.days });
-      return { checkIns: list.map((c) => ({ date: c.date, sleep: c.sleepQuality, sleepHours: c.sleepHours, energy: c.energy, soreness: c.soreness, stress: c.stress, pain: c.painLocations, notes: c.notes })) };
+      return { scales: CHECK_IN_SCALES, checkIns: list.map((c) => ({ date: c.date, sleep: c.sleepQuality, sleepHours: c.sleepHours, energy: c.energy, soreness: c.soreness, stress: c.stress, pain: c.painLocations, notes: c.notes })) };
+    }
+    case 'get_period_summary': {
+      const a = args as z.infer<typeof toolArgSchemas.get_period_summary>;
+      const bucket = a.months > 3 ? 'month' : a.bucket;
+      return { bucket, scales: 'sono e energia de 1 a 5', periods: await tools.getPeriodSummary({ months: a.months, endMonthsAgo: a.endMonthsAgo, bucket }) };
+    }
+    case 'search_history': {
+      const a = args as z.infer<typeof toolArgSchemas.search_history>;
+      return { hits: await tools.searchHistory({ query: a.query, limit: a.limit }) };
     }
     case 'get_active_plan':
       return { plan: compactPlan(await tools.getActivePlan()) };
@@ -238,7 +261,9 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
       const a = args as z.infer<typeof toolArgSchemas.save_memory_note>;
       const dup = context.notes.some((n) => n.content.trim().toLowerCase() === a.content.trim().toLowerCase());
       if (dup) return { ok: false, error: 'nota já existe na memória' };
-      const { id } = await tools.saveMemoryNote({ category: a.category, content: a.content });
+      const replaced = a.replaces ? context.notes[Number(a.replaces.slice(1)) - 1] : undefined;
+      if (a.replaces && !replaced) return { ok: false, error: `nota ${a.replaces} não existe em memory` };
+      const { id } = await tools.saveMemoryNote({ category: a.category, content: a.content, ...(replaced ? { replacesId: replaced.id } : {}) });
       state.noteIds.push(id);
       return { ok: true, id };
     }

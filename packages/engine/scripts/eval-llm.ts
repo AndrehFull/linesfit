@@ -1,30 +1,37 @@
 /**
- * Avaliação OPCIONAL do coach em modo LLM (OpenRouter) com os 10 cenários sintéticos.
+ * Avaliação OPCIONAL do coach em modo LLM (kie.ai ou OpenRouter) com os 10 cenários sintéticos.
  *
- *   OPENROUTER_API_KEY=... [OPENROUTER_MODEL_COACH=openai/gpt-4o-mini] npm run eval:llm -w @linesfit/engine
+ *   npm run eval:llm -w @linesfit/engine      (lê KIE_API_KEY / OPENROUTER_API_KEY do .env da raiz)
  *
- * Sem OPENROUTER_API_KEY o script só avisa e sai com código 0 (nunca chama a rede).
+ * Sem chave o script só avisa e sai com código 0 (nunca chama a rede).
  * Saída: relatório markdown em packages/engine/scripts/out/eval-llm-<data>.md com, por cenário e gatilho:
  * texto do LLM, ferramentas chamadas, propostas criadas e as decisões do modo offline (referência) para comparar,
  * mais checagens automáticas (usou ferramenta antes de afirmar? proposta coerente com a regra? tamanho? fallback?).
  * O custo fica impresso no fim (soma de usage.costUsd).
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createOpenRouterClient } from '../src/index.js';
+import { createKieClient, createOpenRouterClient } from '../src/index.js';
 import { runScenario, type ScenarioOutput } from '../test/scenarios/harness.js';
 import { scenarios } from '../test/scenarios/scenarios.js';
 
-const apiKey = process.env.OPENROUTER_API_KEY;
-if (!apiKey) {
-  console.log('[eval-llm] OPENROUTER_API_KEY não definida — avaliação LLM ignorada.');
+const here = dirname(fileURLToPath(import.meta.url));
+const envFile = join(here, '../../../.env');
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+const kieKey = process.env.KIE_API_KEY;
+const openRouterKey = process.env.OPENROUTER_API_KEY;
+if (!kieKey && !openRouterKey) {
+  console.log('[eval-llm] KIE_API_KEY não definida — avaliação LLM ignorada.');
   process.exit(0);
 }
 
-const model = process.env.OPENROUTER_MODEL_COACH ?? 'openai/gpt-4o-mini';
 const only = process.env.EVAL_SCENARIOS?.split(',').map((s) => s.trim()).filter(Boolean);
-const llm = createOpenRouterClient({ apiKey, model, appName: 'LinesFit eval', timeoutMs: 60_000 });
+const llm = kieKey
+  ? createKieClient({ apiKey: kieKey, model: process.env.KIE_MODEL_COACH || 'claude-sonnet-5-6' })
+  : createOpenRouterClient({ apiKey: openRouterKey!, model: process.env.OPENROUTER_MODEL_COACH || 'anthropic/claude-sonnet-5.6', appName: 'LinesFit eval', timeoutMs: 60_000 });
+const model = llm.model;
 
 /** propostas que a regra do app espera por cenário (kind) — o LLM deve criar ao menos uma delas e nenhuma "proibida" */
 const EXPECT: Record<string, { want: string[]; forbid: string[] }> = {
@@ -62,7 +69,6 @@ function checks(o: ScenarioOutput): string[] {
   return out.length ? out : ['✓ todas as checagens automáticas passaram'];
 }
 
-const here = dirname(fileURLToPath(import.meta.url));
 const md: string[] = [`# Avaliação LLM do coach — ${model}`, '', `Gerado em ${new Date().toISOString()}.`, ''];
 let cost = 0;
 for (const def of scenarios().filter((d) => !only || only.includes(d.id))) {

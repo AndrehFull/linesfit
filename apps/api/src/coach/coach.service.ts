@@ -5,7 +5,7 @@ import {
   type Meal, type NutritionTargets, type TrainingPlan, type Workout,
 } from '@linesfit/contracts';
 import {
-  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, inArray, isNull, lt, ne, type Database, type SQL,
+  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, ne, type Database, type SQL,
 } from '@linesfit/database';
 import {
   applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent,
@@ -43,8 +43,15 @@ export interface CoachRunOutcome {
   mode: 'llm' | 'offline';
 }
 
-const RECENT_MESSAGES = 12;
-/** notas de memória enviadas ao modelo (mais recentes); limita custo/tamanho do contexto */
+/** conversa de verdade e avisos automáticos têm cotas separadas: um dia cheio de avisos não apaga a conversa */
+const RECENT_CHAT_MESSAGES = 12;
+const RECENT_AUTO_MESSAGES = 3;
+const RECENT_PROPOSALS = 6;
+const RECENT_PROPOSAL_DAYS = 21;
+/** fatos que não podem sumir do contexto por serem antigos */
+const DURABLE_NOTES: ReadonlyArray<CoachNote['category']> = ['injury', 'goal', 'nutrition'];
+const MAX_DURABLE_NOTES = 30;
+/** notas de memória enviadas ao modelo (lesão/objetivo/nutrição primeiro, depois as mais recentes); limita custo/tamanho do contexto */
 export const MAX_CONTEXT_NOTES = 40;
 const NO_PROFILE_REPLY = 'Antes de conversarmos, complete sua entrevista inicial: preciso conhecer seu objetivo, rotina e histórico para orientar seus treinos e sua alimentação.';
 
@@ -80,6 +87,14 @@ export class CoachService {
     return this.runs.run(user.userId, () => this.runUnlocked(user, trigger, extras));
   }
 
+  /** já houve mensagem desse gatilho hoje (dia local do usuário)? */
+  async commentedToday(user: AuthUser, trigger: CoachTrigger): Promise<boolean> {
+    const [last] = await this.db.select({ createdAt: coachMessages.createdAt }).from(coachMessages)
+      .where(and(owned(coachMessages, user), eq(coachMessages.trigger, trigger), eq(coachMessages.role, 'coach')))
+      .orderBy(desc(coachMessages.createdAt)).limit(1);
+    return last !== undefined && localDate(user.timezone, last.createdAt) === localDate(user.timezone);
+  }
+
   private async runUnlocked(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras): Promise<CoachRunOutcome | null> {
     const now = extras.now ?? new Date();
     await this.expireStaleProposals(user, now);
@@ -103,6 +118,7 @@ export class CoachService {
     });
     const llm = this.llm.coach();
     const result = await runCoachAgent({ context, tools, llm });
+    if (result.garbledReplies) this.logger.warn(`texto corrompido descartado (${trigger}, ${result.model}): ${result.garbledReplies}x`);
     if (result.error) this.logger.warn(`coach caiu para offline (${trigger}): ${safeErrorText(result.error).slice(0, 200)}`);
 
     const aiRunId = await this.aiUsage.log(user, {
@@ -134,7 +150,9 @@ export class CoachService {
     recent: CoachContext['recentMessages'], extras: CoachRunExtras,
   ): Promise<CoachContext> {
     const today = localDate(user.timezone, history.now);
-    const [me, notes] = await Promise.all([findUser(this.db, user), this.recentNotes(user, MAX_CONTEXT_NOTES)]);
+    const [me, notes, recentProposals] = await Promise.all([
+      findUser(this.db, user), this.contextNotes(user), this.recentProposals(user, history.now),
+    ]);
     const todayMeals = history.meals.filter((m) => localDate(user.timezone, new Date(m.eatenAt)) === today);
     const totals = sumTotals(todayMeals);
     const context: CoachContext = {
@@ -147,6 +165,7 @@ export class CoachService {
       signals: computeStatusSignals(history),
       alerts: extras.alerts ?? detectAlerts(history),
       notes,
+      recentProposals,
       recentMessages: recent,
       todayCheckIn: history.checkIns.find((c) => c.date === today) ?? null,
       nutritionToday: { targets: history.nutritionTargets, energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
@@ -157,10 +176,15 @@ export class CoachService {
   }
 
   private async recentMessages(user: AuthUser): Promise<CoachContext['recentMessages']> {
-    const rows = await this.db.select().from(coachMessages)
-      .where(and(owned(coachMessages, user), ne(coachMessages.role, 'system')))
-      .orderBy(desc(coachMessages.createdAt)).limit(RECENT_MESSAGES);
-    return rows.reverse().map((r) => ({ role: r.role === 'user' ? 'user' as const : 'coach' as const, content: r.content, createdAt: r.createdAt.toISOString() }));
+    const load = (kind: SQL, limit: number) => this.db.select().from(coachMessages)
+      .where(and(owned(coachMessages, user), ne(coachMessages.role, 'system'), kind))
+      .orderBy(desc(coachMessages.createdAt)).limit(limit);
+    const [chat, auto] = await Promise.all([
+      load(eq(coachMessages.trigger, 'user_message'), RECENT_CHAT_MESSAGES),
+      load(ne(coachMessages.trigger, 'user_message'), RECENT_AUTO_MESSAGES),
+    ]);
+    const rows = [...chat, ...auto].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return rows.map((r) => ({ role: r.role === 'user' ? 'user' as const : 'coach' as const, content: r.content, createdAt: r.createdAt.toISOString() }));
   }
 
   private async insertMessage(user: AuthUser, m: {
@@ -378,11 +402,23 @@ export class CoachService {
     return rows.map(toCoachNote);
   }
 
-  /** Notas mais recentes (até `limit`), em ordem cronológica. */
-  private async recentNotes(user: AuthUser, limit: number): Promise<CoachNote[]> {
+  /** Notas do contexto, em ordem cronológica: as duráveis têm vaga garantida; o resto entra por data. */
+  private async contextNotes(user: AuthUser): Promise<CoachNote[]> {
     const rows = await this.db.select().from(coachNotes).where(owned(coachNotes, user))
-      .orderBy(desc(coachNotes.createdAt), desc(coachNotes.id)).limit(limit);
-    return rows.reverse().map(toCoachNote);
+      .orderBy(desc(coachNotes.createdAt), desc(coachNotes.id));
+    const picked = new Set(rows.filter((r) => DURABLE_NOTES.includes(r.category)).slice(0, MAX_DURABLE_NOTES));
+    for (const row of rows) {
+      if (picked.size >= MAX_CONTEXT_NOTES) break;
+      picked.add(row);
+    }
+    return rows.filter((r) => picked.has(r)).reverse().map(toCoachNote);
+  }
+
+  private async recentProposals(user: AuthUser, now: Date): Promise<NonNullable<CoachContext['recentProposals']>> {
+    const rows = await this.db.select().from(coachProposals)
+      .where(and(owned(coachProposals, user), gte(coachProposals.createdAt, daysAgo(RECENT_PROPOSAL_DAYS, now))))
+      .orderBy(desc(coachProposals.createdAt)).limit(RECENT_PROPOSALS);
+    return rows.reverse().map((p) => ({ kind: p.kind, title: p.title, rationale: p.rationale, status: p.status, createdAt: p.createdAt.toISOString() }));
   }
 
   async deleteNote(user: AuthUser, id: string): Promise<void> {

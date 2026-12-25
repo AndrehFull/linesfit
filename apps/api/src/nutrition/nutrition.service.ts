@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { AnalyzeMealRequest, CreateMealRequest, Meal, MealAnalysis, NutritionDay, NutritionTargets } from '@linesfit/contracts';
-import { analyzeMealPhoto } from '@linesfit/engine';
+import type { AnalyzeMealRequest, CreateMealRequest, DescribeMealRequest, Meal, MealAnalysis, NutritionDay, NutritionTargets } from '@linesfit/contracts';
+import { analyzeMealPhoto, describeMeal, MEAL_PROMPT_VERSION, parseMealText } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { LlmRegistry } from '../ai/llm.registry.js';
 import { PlansService } from '../plans/plans.service.js';
@@ -13,9 +13,6 @@ import { InjectDb } from '../database/database.module.js';
 import { toMeal } from '../domain/mappers.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import { loadMeals, owned } from '../domain/queries.js';
-
-/** Versão do prompt de foto do engine (não exportada pelo index). */
-const MEAL_PROMPT_VERSION = 'meal-photo-v1';
 
 @Injectable()
 export class NutritionService {
@@ -74,12 +71,7 @@ export class NutritionService {
    * A imagem nunca é persistida nem logada; só o uso (tokens/custo/latência).
    */
   async analyze(user: AuthUser, input: AnalyzeMealRequest): Promise<MealAnalysis> {
-    const [consent] = await this.db.select({ decision: consents.decision }).from(consents)
-      .where(and(owned(consents, user), eq(consents.purpose, 'ai_analysis')))
-      .orderBy(desc(consents.decidedAt), desc(consents.createdAt)).limit(1);
-    if (consent?.decision !== 'granted') {
-      throw new ForbiddenException('Autorize a análise por IA (consentimento ai_analysis) para analisar fotos.');
-    }
+    await this.requireAiConsent(user);
     const invalid = validateImageBase64(input.imageBase64, input.mimeType);
     if (invalid) throw new BadRequestException(invalid);
     const llm = this.llm.vision();
@@ -89,5 +81,28 @@ export class NutritionService {
       usage, latencyMs, succeeded: analysis.status === 'complete',
     });
     return analysis;
+  }
+
+  /** Refeição em texto livre. O que a tabela resolve sozinha não usa IA (nem consentimento, nem custo). */
+  async describe(user: AuthUser, input: DescribeMealRequest): Promise<MealAnalysis> {
+    const local = parseMealText(input.text);
+    if (local.items.length && !local.unresolved.length) return (await describeMeal({ llm: null, text: input.text })).analysis;
+    await this.requireAiConsent(user);
+    const llm = this.llm.vision();
+    const { analysis, usage, latencyMs } = await describeMeal({ llm, text: input.text });
+    await this.aiUsage.log(user, {
+      task: 'meal_text', provider: llm?.provider ?? null, model: llm?.model ?? null, promptVersion: MEAL_PROMPT_VERSION,
+      usage, latencyMs, succeeded: analysis.status === 'complete',
+    });
+    return analysis;
+  }
+
+  private async requireAiConsent(user: AuthUser): Promise<void> {
+    const [consent] = await this.db.select({ decision: consents.decision }).from(consents)
+      .where(and(owned(consents, user), eq(consents.purpose, 'ai_analysis')))
+      .orderBy(desc(consents.decidedAt), desc(consents.createdAt)).limit(1);
+    if (consent?.decision !== 'granted') {
+      throw new ForbiddenException('Autorize a análise por IA (consentimento ai_analysis) para analisar refeições.');
+    }
   }
 }

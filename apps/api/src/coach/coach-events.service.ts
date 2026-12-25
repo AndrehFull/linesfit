@@ -1,3 +1,4 @@
+import { localDate } from '../common/time.js';
 import { type BeforeApplicationShutdown, Injectable, Logger } from '@nestjs/common';
 import type { CheckIn, Meal, Workout } from '@linesfit/contracts';
 import type { AuthUser } from '../common/types.js';
@@ -31,8 +32,12 @@ export class CoachEventsService implements BeforeApplicationShutdown {
     });
   }
 
+  /** Um comentário por dia, na refeição que fecha o dia: avisar a cada registro cansa (e cada aviso custa uma chamada de IA). */
   onMealLogged(user: AuthUser, meal: Meal): void {
+    if (meal.mealType !== 'dinner') return;
     this.dispatch('meal_logged', async () => {
+      if (localDate(user.timezone, new Date(meal.eatenAt)) !== localDate(user.timezone)) return;
+      if (await this.coach.commentedToday(user, 'meal_logged')) return;
       await this.coach.run(user, 'meal_logged', { event: { meal } });
     });
   }

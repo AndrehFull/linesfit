@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { and, coachNotes, coachProposals, count, eq, safetyFlags, sql, type Database } from '@linesfit/database';
-import { estimateOneRepMax } from '@linesfit/engine';
+import {
+  and, asc, checkIns, coachMessages, coachNotes, coachProposals, count, eq, safetyFlags, sql, workouts, type AnyPgColumn, type Database, type SQL,
+} from '@linesfit/database';
+import { estimateOneRepMax, summarizePeriods, type HistoryHit } from '@linesfit/engine';
 import { daysAgo, localDate } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
+import { MenuService } from '../plans/menu.service.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import {
   activeNutritionTargets, activeTrainingPlan, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
@@ -22,6 +25,12 @@ export function stableStringify(value: unknown): string {
 /** teto de notas de memória por usuário (o usuário pode apagar notas no app) */
 export const MAX_NOTES_PER_USER = 200;
 
+/** 1º dia do mês `monthsAgo` meses antes da data (YYYY-MM-DD) */
+export function monthStart(today: string, monthsAgo: number): string {
+  const [y, m] = today.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 - monthsAgo, 1)).toISOString().slice(0, 10);
+}
+
 const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(estimateOneRepMax(loadKg, reps) * 10) / 10);
 
 /**
@@ -30,7 +39,7 @@ const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(es
  */
 @Injectable()
 export class CoachToolsFactory {
-  constructor(@InjectDb() private readonly db: Database) {}
+  constructor(@InjectDb() private readonly db: Database, private readonly menus: MenuService) {}
 
   create(user: AuthUser, opts: { aiRunId?: string | null; getMetrics?: CoachToolHandlers['getMetrics'] } = {}): CoachToolHandlers {
     const db = this.db;
@@ -55,14 +64,68 @@ export class CoachToolsFactory {
       getProgress: async ({ days }) => loadProgress(db, user, { since: daysAgo(days) }),
       getNutritionDay: async ({ date }) => {
         const meals = await loadMeals(db, user, { localDate: { date, timezone: user.timezone } });
-        return { ...sumTotals(meals), targets: await activeNutritionTargets(db, user) };
+        const base = { ...sumTotals(meals), targets: await activeNutritionTargets(db, user) };
+        if (date !== localDate(user.timezone)) return base;
+        const { slots } = await this.menus.menu(user);
+        return { ...base, suggestedMenu: slots.filter((s) => s.status === 'open').map((s) => ({
+          meal: s.mealType,
+          options: s.options.slice(0, 3).map((o) => `${o.title} (${o.items.map((i) => `${i.portionDescription} ${i.name}`).join('; ')}) ${o.energyKcal} kcal, ${o.proteinGrams} g prot`),
+        })) };
       },
       getCheckIns: async ({ days }) => loadCheckIns(db, user, { sinceDate: localDate(user.timezone, daysAgo(days)) }),
+      getPeriodSummary: async ({ months, endMonthsAgo, bucket }) => {
+        const today = localDate(user.timezone);
+        const start = monthStart(today, endMonthsAgo + months - 1);
+        const end = endMonthsAgo > 0 ? monthStart(today, endMonthsAgo - 1) : '9999-12-31';
+        // folga de 1 dia no banco (fuso); o corte exato é feito pela data local
+        const since = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000);
+        const inside = (date: string) => date >= start && date < end;
+        const local = (iso: string) => localDate(user.timezone, new Date(iso));
+        const [ws, progress, checkInList, mealList] = await Promise.all([
+          loadWorkouts(db, user, { since, status: 'completed' }), loadProgress(db, user, { since }),
+          loadCheckIns(db, user, { sinceDate: start }), loadMeals(db, user, { since }),
+        ]);
+        return summarizePeriods({
+          timezone: user.timezone, bucket,
+          workouts: ws.filter((w) => inside(local(w.completedAt ?? w.startedAt))),
+          progress: progress.filter((p) => inside(local(p.recordedAt))),
+          checkIns: checkInList.filter((c) => inside(c.date)),
+          meals: mealList.filter((m) => inside(local(m.eatenAt))),
+        });
+      },
+      searchHistory: async ({ query, limit }) => {
+        // % e _ digitados são texto, não curingas
+        const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+        const like = (column: AnyPgColumn): SQL => sql`${column} ilike ${pattern}`;
+        const [chat, days, sessions] = await Promise.all([
+          db.select({ at: coachMessages.createdAt, text: coachMessages.content }).from(coachMessages)
+            .where(and(owned(coachMessages, user), eq(coachMessages.role, 'user'), like(coachMessages.content)))
+            .orderBy(asc(coachMessages.createdAt)).limit(limit),
+          db.select({ date: checkIns.date, text: checkIns.notes }).from(checkIns)
+            .where(and(owned(checkIns, user), like(checkIns.notes))).orderBy(asc(checkIns.date)).limit(limit),
+          db.select({ at: workouts.startedAt, text: workouts.notes }).from(workouts)
+            .where(and(owned(workouts, user), like(workouts.notes))).orderBy(asc(workouts.startedAt)).limit(limit),
+        ]);
+        const hits: HistoryHit[] = [
+          ...chat.map((r) => ({ date: localDate(user.timezone, r.at), source: 'chat' as const, text: r.text })),
+          ...days.map((r) => ({ date: r.date, source: 'check_in' as const, text: r.text ?? '' })),
+          ...sessions.flatMap((r) => (r.at ? [{ date: localDate(user.timezone, r.at), source: 'workout' as const, text: r.text ?? '' }] : [])),
+        ];
+        return hits.sort((a, b) => a.date.localeCompare(b.date)).slice(0, limit).map((h) => ({ ...h, text: h.text.slice(0, 300) }));
+      },
       getActivePlan: async () => activeTrainingPlan(db, user),
       getMetrics: opts.getMetrics ?? (async () => {
         throw new Error('getMetrics indisponível neste contexto');
       }),
       saveMemoryNote: async (note) => {
+        if (note.replacesId) {
+          const now = new Date();
+          // createdAt também muda: a nota passa a valer a partir de hoje
+          const [updated] = await db.update(coachNotes).set({ category: note.category, content: note.content.slice(0, 1000), createdAt: now, updatedAt: now })
+            .where(and(owned(coachNotes, user), eq(coachNotes.id, note.replacesId))).returning({ id: coachNotes.id });
+          if (!updated) throw new Error('nota a substituir não existe mais');
+          return { id: updated.id };
+        }
         const [total] = await db.select({ n: count() }).from(coachNotes).where(owned(coachNotes, user));
         if (Number(total?.n ?? 0) >= MAX_NOTES_PER_USER) throw new Error('memória cheia; não salve novas notas');
         const [row] = await db.insert(coachNotes).values({

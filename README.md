@@ -47,10 +47,10 @@ Se a porta 3000 estiver ocupada, rode `npm run dev:api` e `npm run dev -w @lines
 Sem chave, o coach roda em modo **offline** (regras e textos prontos) e a análise de refeição por foto fica indisponível. Para ligar os modelos, preencha no `.env`:
 
 ```bash
-OPENROUTER_API_KEY=sua-chave
+KIE_API_KEY=sua-chave
 ```
 
-Os modelos são configuráveis em `OPENROUTER_MODEL_COACH` (precisa de tool calling) e `OPENROUTER_MODEL_VISION` (precisa de visão). Antes de enviar fotos ou relatos de saúde, restrinja a conta do OpenRouter a provedores que não retêm dados.
+Os modelos são configuráveis em `KIE_MODEL_COACH` (precisa de tool calling) e `KIE_MODEL_VISION` (precisa de visão). O coach envia ao kie.ai perfil, medidas, lesões, check-ins, dieta e o texto do chat; a documentação deles cita logs guardados por 2 meses. Para usar o OpenRouter, deixe `KIE_API_KEY` vazia e preencha `OPENROUTER_API_KEY`.
 
 O briefing diário (7h), a revisão semanal (domingo, 20h) e a varredura de alertas só rodam com a API ligada.
 

@@ -3,7 +3,7 @@
  * Não alterar assinaturas sem atualizar os dois lados.
  */
 import type {
-  Alert, CheckIn, CoachNote, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
+  Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
   MealAnalysis, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
   ProposalPayload, SafetySeverity, StatusSignal, TrainingPlan, TrainingPlanContent, Workout,
 } from '@linesfit/contracts';
@@ -56,6 +56,8 @@ export interface LlmMessage {
   toolCalls?: LlmToolCall[];
   toolCallId?: string;
   name?: string;
+  /** blocos originais do provedor (raciocínio + ferramentas), devolvidos intactos no passo seguinte */
+  providerBlocks?: unknown[];
 }
 
 export interface LlmToolDefinition {
@@ -77,6 +79,8 @@ export interface LlmResponse {
 
 export interface LlmChatOptions {
   tools?: LlmToolDefinition[];
+  /** 'none' = ferramentas declaradas, mas o modelo deve responder em texto */
+  toolChoice?: 'auto' | 'none';
   temperature?: number;
   maxTokens?: number;
   responseFormat?: 'text' | 'json_object';
@@ -84,7 +88,7 @@ export interface LlmChatOptions {
 }
 
 export interface LlmClient {
-  readonly provider: string; // 'openrouter' | 'mock'
+  readonly provider: string; // 'kie' | 'openrouter' | 'mock'
   readonly model: string;
   chat(messages: LlmMessage[], options?: LlmChatOptions): Promise<LlmResponse>;
 }
@@ -95,6 +99,14 @@ export interface OpenRouterConfig {
   baseUrl?: string; // padrão https://openrouter.ai/api/v1
   appName?: string;
   timeoutMs?: number; // padrão 45000
+  fetchImpl?: typeof fetch;
+}
+
+export interface KieConfig {
+  apiKey: string;
+  model: string; // ex.: claude-sonnet-5-6
+  baseUrl?: string; // padrão https://api.kie.ai/anthropic
+  timeoutMs?: number; // padrão 60000
   fetchImpl?: typeof fetch;
 }
 
@@ -110,6 +122,8 @@ export interface CoachContext {
   signals: StatusSignal[];
   alerts: Alert[];
   notes: CoachNote[];
+  /** propostas recentes (qualquer status), para o coach não repetir nem se contradizer */
+  recentProposals?: Array<{ kind: ProposalKind; title: string; rationale: string; status: CoachProposal['status']; createdAt: string }>;
   /** últimas mensagens da conversa (antigas → recentes), para continuidade */
   recentMessages: Array<{ role: 'user' | 'coach'; content: string; createdAt: string }>;
   todayCheckIn: CheckIn | null;
@@ -128,15 +142,39 @@ export interface ProposalDraft {
   payload: ProposalPayload;
 }
 
-export interface NoteDraft { category: CoachNote['category']; content: string }
+export interface NoteDraft {
+  category: CoachNote['category'];
+  content: string;
+  /** id da nota que esta atualiza (o conteúdo antigo é substituído) */
+  replacesId?: string;
+}
+
+/** Um período (semana ou mês) calculado dos registros; e1RM = 1RM estimado. */
+export interface PeriodSummary {
+  period: string; // YYYY-MM ou segunda-feira YYYY-MM-DD
+  workouts: number;
+  sets: number;
+  bestE1rmKg: Record<string, number>;
+  avgWeightKg: number | null;
+  daysWithMeals: number;
+  avgKcal: number | null;
+  avgProteinG: number | null;
+  avgSleep: number | null;
+  avgEnergy: number | null;
+  painDays: Record<string, number>;
+}
+
+export interface HistoryHit { date: string; source: 'chat' | 'check_in' | 'workout'; text: string }
 
 /** Ferramentas implementadas pela API (acesso ao banco, sempre escopadas ao usuário). */
 export interface CoachToolHandlers {
   getRecentWorkouts(args: { limit: number }): Promise<Workout[]>;
   getExerciseHistory(args: { exerciseId: string; limit: number }): Promise<Array<{ date: string; topSet: string; e1rm: number | null }>>;
   getProgress(args: { days: number }): Promise<ProgressEntry[]>;
-  getNutritionDay(args: { date: string }): Promise<{ energyKcal: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number; targets: NutritionTargets | null }>;
+  getNutritionDay(args: { date: string }): Promise<{ energyKcal: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number; targets: NutritionTargets | null; suggestedMenu?: Array<{ meal: string; options: string[] }> }>;
   getCheckIns(args: { days: number }): Promise<CheckIn[]>;
+  getPeriodSummary(args: { months: number; endMonthsAgo: number; bucket: 'week' | 'month' }): Promise<PeriodSummary[]>;
+  searchHistory(args: { query: string; limit: number }): Promise<HistoryHit[]>;
   getActivePlan(): Promise<TrainingPlan | null>;
   getMetrics(): Promise<{ signals: StatusSignal[]; alerts: Alert[]; muscles: MuscleState[] }>;
   saveMemoryNote(note: NoteDraft): Promise<{ id: string }>;
@@ -157,6 +195,8 @@ export interface CoachRunResult {
   provider: string | null;
   promptVersion: string;
   latencyMs: number;
+  /** respostas descartadas por virem com texto corrompido */
+  garbledReplies?: number;
   error?: string; // preenchido quando o LLM falhou e caiu para offline
 }
 
@@ -202,6 +242,7 @@ export interface EngineApi {
 
   // agente
   createOpenRouterClient(config: OpenRouterConfig): LlmClient;
+  createKieClient(config: KieConfig): LlmClient;
   createMockLlm(script: Array<Partial<LlmMessage>>): LlmClient;
   runCoachAgent(options: RunCoachOptions): Promise<CoachRunResult>;
   COACH_PROMPT_VERSION: string;

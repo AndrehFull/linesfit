@@ -1,11 +1,13 @@
-import type { CoachRunResult, LlmMessage, LlmUsage, RunCoachOptions } from '../types.js';
+import type { CoachRunResult, LlmMessage, LlmResponse, LlmUsage, RunCoachOptions } from '../types.js';
 import { screenUserText } from '../safety.js';
 import { COACH_PROMPT_VERSION, COACH_SYSTEM_PROMPT, serializeContext, triggerInstruction } from './prompts.js';
 import { executeTool, maxSeverity, toolDefinitions, type ToolRunState } from './tools.js';
+import { looksGarbled } from './text-quality.js';
+import { localDate } from '../util.js';
 import { runOffline } from './offline.js';
 
 const DEFAULT_MAX_STEPS = 6;
-const MAX_HISTORY = 10;
+const MAX_HISTORY = 16;
 /** chamadas de ferramenta atendidas por passo; o excedente recebe erro (controle de custo/abuso) */
 export const MAX_TOOL_CALLS_PER_STEP = 8;
 
@@ -51,6 +53,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
     }
   }
 
+  let garbledReplies = 0;
   const offlineResult = async (error?: string, usage: LlmUsage | null = null, model: string | null = null, provider: string | null = null): Promise<CoachRunResult> => {
     const message = await runOffline(context, tools, state, cautionRules);
     const result: CoachRunResult = {
@@ -58,6 +61,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
       toolCalls: state.toolCalls, usage, model, provider, promptVersion: COACH_PROMPT_VERSION, latencyMs: Date.now() - started,
     };
     if (error !== undefined) result.error = error;
+    if (garbledReplies > 0) result.garbledReplies = garbledReplies;
     return result;
   };
 
@@ -72,8 +76,14 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
   if (cautionRules.length) {
     messages.push({ role: 'system', content: `Sinal de atenção detectado na mensagem (${cautionRules.join(', ')}). Não prescreva para a região/sintoma; oriente cautela e procurar profissional se persistir. Considere flag_safety com severity "warning".` });
   }
+  const today = localDate(context.now, context.timezone);
+  // sem a data, um "hoje dormi mal" de dias atrás pareceria atual
+  const datePrefix = (iso: string): string => {
+    const day = localDate(iso, context.timezone);
+    return day === today ? '' : `[${day}] `;
+  };
   for (const m of context.recentMessages.slice(-MAX_HISTORY)) {
-    messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content });
+    messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.role === 'user' ? datePrefix(m.createdAt) + m.content : m.content });
   }
   const instruction = triggerInstruction(context.trigger);
   if (context.trigger === 'user_message' && context.userText) {
@@ -88,6 +98,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
   let model: string | null = llm.model;
   let provider: string | null = llm.provider;
   let finalText: string | null = null;
+  const garbled = (text: string): boolean => looksGarbled(text, JSON.stringify(messages));
 
   try {
     for (let step = 0; step < maxSteps; step++) {
@@ -95,13 +106,23 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
       if (lastStep && step > 0) {
         messages.push({ role: 'system', content: 'Limite de passos atingido: responda agora ao usuário com o que já sabe, sem chamar ferramentas.' });
       }
-      const res = await llm.chat(messages, lastStep && step > 0 ? { temperature: 0.4, maxTokens: 900 } : { tools: defs, temperature: 0.4, maxTokens: 900 });
+      const ask = (): Promise<LlmResponse> => llm.chat(messages, { tools: defs, toolChoice: lastStep && step > 0 ? 'none' : 'auto', temperature: 0.4, maxTokens: 900 });
+      let res = await ask();
       usage = addUsage(usage, res.usage);
+      if (typeof res.message.content === 'string' && garbled(res.message.content)) {
+        garbledReplies++;
+        res = await ask();
+        usage = addUsage(usage, res.usage);
+        if (typeof res.message.content === 'string' && garbled(res.message.content)) {
+          garbledReplies++;
+          throw new Error('texto corrompido em duas respostas seguidas');
+        }
+      }
       model = res.model;
       provider = res.provider;
       const calls = res.message.toolCalls ?? [];
       if (calls.length > 0 && !lastStep) {
-        messages.push({ role: 'assistant', content: res.message.content ?? null, toolCalls: calls });
+        messages.push({ role: 'assistant', content: res.message.content ?? null, toolCalls: calls, ...(res.message.providerBlocks ? { providerBlocks: res.message.providerBlocks } : {}) });
         for (const [idx, call] of calls.entries()) {
           const content = idx < MAX_TOOL_CALLS_PER_STEP
             ? await executeTool(call.name, call.arguments, tools, context, state)
@@ -124,5 +145,6 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
   return {
     mode: 'llm', messages: [finalText], proposalIds: state.proposalIds, noteIds: state.noteIds, safety: state.safety,
     toolCalls: state.toolCalls, usage, model, provider, promptVersion: COACH_PROMPT_VERSION, latencyMs: Date.now() - started,
+    ...(garbledReplies > 0 ? { garbledReplies } : {}),
   };
 }

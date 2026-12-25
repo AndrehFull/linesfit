@@ -406,6 +406,92 @@ export const mealAnalysisSchema = z.object({
 });
 export type MealAnalysis = z.infer<typeof mealAnalysisSchema>;
 
+/** Registro por texto livre: "2 ovos, 1 pão francês e café". */
+export const describeMealRequestSchema = z.object({ text: z.string().trim().min(2).max(500) });
+export type DescribeMealRequest = z.infer<typeof describeMealRequestSchema>;
+
+export const mealOptionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  items: z.array(mealItemInputSchema).min(1),
+  energyKcal: z.number(),
+  proteinGrams: z.number(),
+  carbohydrateGrams: z.number(),
+  fatGrams: z.number(),
+});
+export type MealOption = z.infer<typeof mealOptionSchema>;
+
+export const menuSlotSchema = z.object({
+  key: z.string(),
+  mealType: mealTypeSchema,
+  /** `done` quando já há registro suficiente dessa refeição no dia */
+  status: z.enum(['open', 'done']),
+  /** a primeira é a sugestão do dia; as outras são trocas equivalentes */
+  options: z.array(mealOptionSchema),
+});
+export type MenuSlot = z.infer<typeof menuSlotSchema>;
+
+export const nutritionMenuSchema = z.object({
+  date: isoDate,
+  slots: z.array(menuSlotSchema),
+  /** refeições que o usuário costuma repetir */
+  frequent: z.array(mealOptionSchema.extend({ mealType: mealTypeSchema, times: z.number().int() })),
+  notes: z.array(z.string()),
+});
+export type NutritionMenu = z.infer<typeof nutritionMenuSchema>;
+
+/* Medidas caseiras: "4 colheres de sopa" = 100 g → 1 colher de sopa = 25 g */
+
+export interface PortionUnit { one: string; many: string; grams: number; step: number }
+
+const HALF = '½';
+
+function inflect(unit: string, fn: (word: string) => string): string {
+  const cut = unit.search(/ (?:de|com|em) | \(/);
+  const head = cut < 0 ? unit : unit.slice(0, cut);
+  return head.split(' ').map(fn).join(' ') + (cut < 0 ? '' : unit.slice(cut));
+}
+const singular = (w: string) => (w === 'colheres' ? 'colher' : w.endsWith('ções') ? `${w.slice(0, -4)}ção` : w.length > 2 && w.endsWith('s') ? w.slice(0, -1) : w);
+const plural = (w: string) => (w === 'colher' ? 'colheres' : w.endsWith('ção') ? `${w.slice(0, -3)}ções` : w.endsWith('s') ? w : `${w}s`);
+
+/** Lê uma medida caseira; null quando o texto não traz uma (ex.: "120 g"). */
+export function portionUnit(label: string, grams: number): PortionUnit | null {
+  const m = /^(\d+\/\d+|\d*½|\d+(?:[.,]\d+)?)\s*(\D.*)$/.exec(label.trim());
+  if (!m || !(grams > 0)) return null;
+  const raw = m[1]!;
+  const unit = m[2]!.trim().toLowerCase();
+  if (/^(g|gr|gramas?|kg|quilos?|ml|l|litros?|kcal)\b/.test(unit)) return null;
+  const [a, b] = raw.split('/');
+  const count = raw.includes(HALF) ? Number(raw.replace(HALF, '') || 0) + 0.5 : b ? Number(a) / Number(b) : Number(raw.replace(',', '.'));
+  if (!(count > 0)) return null;
+  const one = count >= 2 ? inflect(unit, singular) : unit;
+  const each = grams / count;
+  return { one, many: inflect(one, plural), grams: each, step: each <= 30 || one.startsWith('ovo') ? 1 : 0.5 };
+}
+
+/** Quantidade na medida caseira, arredondada para meia unidade. */
+export const portionCount = (unit: PortionUnit, grams: number): number => Math.max(0.5, Math.round((grams / unit.grams) * 2) / 2);
+
+export function formatPortion(unit: PortionUnit, grams: number): string {
+  const n = portionCount(unit, grams);
+  const whole = Math.floor(n);
+  const number = n === whole ? String(n) : `${whole || ''}${HALF}`;
+  return `${number} ${n < 2 ? unit.one : unit.many}`;
+}
+
+/** Item de refeição a partir da tabela, com a porção em medida caseira. */
+export function mealItemFromFood(food: Food, grams: number, confidence: Confidence = 'high'): MealItemInput {
+  const k = grams / 100;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const unit = portionUnit(food.household.label, food.household.grams);
+  return {
+    name: food.name, foodId: food.id, grams: Math.round(grams), confidence,
+    portionDescription: unit && grams > 0 ? formatPortion(unit, grams) : `${Math.round(grams)} g`,
+    energyKcal: Math.round(food.per100g.energyKcal * k), proteinGrams: r1(food.per100g.proteinGrams * k),
+    carbohydrateGrams: r1(food.per100g.carbohydrateGrams * k), fatGrams: r1(food.per100g.fatGrams * k),
+  };
+}
+
 export const nutritionDaySchema = z.object({
   date: isoDate,
   targets: nutritionTargetsSchema.nullable(),
@@ -649,6 +735,8 @@ export const API_ROUTES = {
   createMeal: 'POST /v1/meals',
   deleteMeal: 'DELETE /v1/meals/:id',
   analyzeMeal: 'POST /v1/meals/analyze',
+  describeMeal: 'POST /v1/meals/describe',
+  nutritionMenu: 'GET /v1/nutrition/menu',
   foods: 'GET /v1/foods?q=',
   status: 'GET /v1/insights/status',
   body: 'GET /v1/insights/body',

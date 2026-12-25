@@ -8,6 +8,7 @@ import { FOODS, searchFoods } from './foods.js';
 import { analyzeMealPhoto } from './meal-analysis.js';
 import { screenUserText } from './safety.js';
 import { createOpenRouterClient } from './llm/openrouter.js';
+import { createKieClient } from './llm/kie.js';
 import { createMockLlm } from './llm/mock.js';
 import { runCoachAgent } from './coach/agent.js';
 import { COACH_PROMPT_VERSION } from './coach/prompts.js';
@@ -20,14 +21,19 @@ export {
   estimateOneRepMax, computeStatusSignals, detectAlerts, computeMuscleStates, computeMetricLines, weightTrend, streakWeeks,
   computeNutritionTargets, FOODS, searchFoods, analyzeMealPhoto,
   screenUserText,
-  createOpenRouterClient, createMockLlm, runCoachAgent, COACH_PROMPT_VERSION,
+  createOpenRouterClient, createKieClient, createMockLlm, runCoachAgent, COACH_PROMPT_VERSION,
 };
 
 // extra helpers (not part of EngineApi, but useful for the API layer)
 export { lastPerformance, formatPerformance } from './progression.js';
 export { estimateDayMinutes, MINUTES_PER_SET } from './plan.js';
 export { bestFoodMatch, findFood } from './foods.js';
+export { describeMeal, MEAL_PROMPT_VERSION } from './meal-analysis.js';
+export { parseMealText } from './meal-text.js';
+export { buildMenu, foodExclusions, type MenuInput } from './menu.js';
 export { energyFloorKcal } from './nutrition.js';
+export { summarizePeriods, type PeriodSummaryInput } from './period-summary.js';
+export { looksGarbled } from './coach/text-quality.js';
 export { localDate, isoWeekKey } from './util.js';
 export { toolDefinitions } from './coach/tools.js';
 export { MOCK_THROW, type MockLlmClient } from './llm/mock.js';
@@ -39,5 +45,5 @@ export const engine: EngineApi = {
   estimateOneRepMax, computeStatusSignals, detectAlerts, computeMuscleStates, computeMetricLines, weightTrend, streakWeeks,
   computeNutritionTargets, FOODS, searchFoods, analyzeMealPhoto,
   screenUserText,
-  createOpenRouterClient, createMockLlm, runCoachAgent, COACH_PROMPT_VERSION,
+  createOpenRouterClient, createKieClient, createMockLlm, runCoachAgent, COACH_PROMPT_VERSION,
 };

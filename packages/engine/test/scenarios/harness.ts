@@ -5,7 +5,7 @@
 import type { Alert, CoachTrigger, LoadSuggestion, MuscleState, NutritionTargets, StatusSignal, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachRunResult, CoachToolHandlers, HistoryInput, LlmClient, NoteDraft, ProposalDraft } from '../../src/types.js';
 import {
-  computeMuscleStates, computeNutritionTargets, computeStatusSignals, detectAlerts, estimateOneRepMax, runCoachAgent, suggestLoads,
+  computeMuscleStates, computeNutritionTargets, computeStatusSignals, detectAlerts, estimateOneRepMax, runCoachAgent, suggestLoads, summarizePeriods,
 } from '../../src/index.js';
 import { exerciseSessions, formatPerformance } from '../../src/progression.js';
 import { completedWorkouts, fmt, localDate } from '../../src/util.js';
@@ -64,6 +64,8 @@ export function memoryTools(h: HistoryInput, metrics: () => { signals: StatusSig
       return { energyKcal: sum('energyKcal'), proteinGrams: sum('proteinGrams'), carbohydrateGrams: sum('carbohydrateGrams'), fatGrams: sum('fatGrams'), targets: h.nutritionTargets };
     },
     async getCheckIns({ days }) { return h.checkIns.filter((c) => Date.parse(`${c.date}T12:00:00Z`) >= since(days)); },
+    async getPeriodSummary({ bucket }) { return summarizePeriods({ timezone: h.timezone, bucket, workouts: h.workouts, progress: h.progress, checkIns: h.checkIns, meals: h.meals }); },
+    async searchHistory() { return []; },
     async getActivePlan() { return h.activePlan; },
     async getMetrics() { return metrics(); },
     async saveMemoryNote(note) { notes.push(note); return { id: `note-${++n}` }; },
@@ -148,6 +150,7 @@ export async function runScenario(def: ScenarioDef, llm: LlmClient | null = null
     if (step.event) extras.event = step.event;
     if (def.displayName) extras.displayName = def.displayName;
     const context = buildContext(h, step.trigger, extras);
+    context.recentProposals = pending.map((p) => ({ kind: p.kind, title: p.title, rationale: p.rationale, status: 'pending', createdAt: h.now.toISOString() }));
     const result = await runCoachAgent({ context, tools, llm });
     pending.push(...tools.proposals);
     const run: TriggerRun = { trigger: step.trigger, result, proposals: tools.proposals, notes: tools.notes, flags: tools.flags };
