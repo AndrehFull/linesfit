@@ -97,10 +97,6 @@ export function MacroRings({ totals, targets, size = 156 }: {
           );
         })}
       </svg>
-      <div className="ring__label">
-        <span className="num" style={{ fontSize: 24, fontWeight: 600 }}>{formatNumber(Math.round(totals.energyKcal), 0)}</span>
-        <span className="tiny faint mono">{targets ? `de ${formatNumber(targets.energyKcal, 0)} kcal` : 'kcal'}</span>
-      </div>
     </div>
   );
 }
@@ -167,14 +163,14 @@ export function WeightChart({ points, height = 180 }: { points: MetricPoint[]; h
       </defs>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={padL} x2={W - padR} y1={sy(t)} y2={sy(t)} stroke="rgba(120,200,255,0.08)" />
+          <line x1={padL} x2={W - padR} y1={sy(t)} y2={sy(t)} stroke="rgba(255,255,255,0.07)" />
           <text x={padL - 6} y={sy(t) + 4} textAnchor="end" fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">{formatNumber(t, 1)}</text>
         </g>
       ))}
       <text x={padL} y={H - 6} fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">{formatShortDate(first.date)}</text>
       <text x={W - padR} y={H - 6} fontSize="11" fill="#7f90a6" textAnchor="end" fontFamily="var(--font-mono)">{formatShortDate(last.date)}</text>
       <path d={`${trendPath} L${sx(x1).toFixed(1)} ${H - padB} L${sx(x0).toFixed(1)} ${H - padB} Z`} fill={`url(#wg${gid})`} />
-      <path d={trendPath} fill="none" stroke="#8B7CFF" strokeWidth={2} strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 4px rgba(139,124,255,.6))' }} />
+      <path d={trendPath} fill="none" stroke="#8B7CFF" strokeWidth={2} strokeLinecap="round" />
       {points.map((p, i) => (
         <circle key={`${p.date}-${i}`} cx={sx(xs[i]!)} cy={sy(p.value)} r={2.6} fill="#05070D" stroke="#3DE0FF" strokeWidth={1.4} />
       ))}

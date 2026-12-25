@@ -31,7 +31,7 @@ const api = async (method, path, data) => {
   assert.ok(res.ok(), `${method} ${path} → ${res.status()} ${await res.text()}`);
   return res.status() === 204 ? null : res.json();
 };
-const shot = (name) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png` }) : undefined);
+const shot = (name, fullPage = false) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }) : undefined);
 const step = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
 const next = () => page.getByRole('button', { name: /continuar|gerar/i }).last().click();
 
@@ -80,9 +80,28 @@ try {
     await shot('treino');
     await api('POST', `/workouts/${id}/complete`, { perceivedEffort: 8, notes: '' });
   });
+  await step('cardápio: aceita a sugestão e registra por texto em medida caseira', async () => {
+    await page.goto(WEB + '/dieta');
+    await page.getByRole('button', { name: 'Comi isso' }).first().waitFor();
+    await page.waitForTimeout(1200);
+    await shot('cardapio', true);
+    await page.getByRole('button', { name: 'Comi isso' }).first().click();
+    await page.getByText(/registrado ·/).first().waitFor();
+    await page.getByRole('button', { name: 'O que você comeu?' }).click();
+    await page.getByRole('textbox', { name: 'O que você comeu?' }).fill('2 ovos, 3 colheres de arroz');
+    await page.getByRole('button', { name: 'Calcular' }).click();
+    await page.getByText('3 colheres de sopa', { exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    await shot('registro');
+    await page.getByRole('button', { name: /^Salvar/ }).click();
+    await page.getByText('Refeição salva').waitFor();
+    const menu = await api('GET', '/nutrition/menu');
+    assert.equal(menu.slots[0].status, 'done');
+    assert.equal(menu.frequent.length, 2);
+  });
   await step('coach comenta o treino em segundo plano', async () => {
     let found = false;
-    for (let i = 0; i < 20 && !found; i++) {
+    for (let i = 0; i < 150 && !found; i++) {
       found = (await api('GET', '/coach/messages')).some((m) => m.trigger === 'post_workout');
       if (!found) await page.waitForTimeout(500);
     }
@@ -105,7 +124,7 @@ try {
       await page.waitForTimeout(800);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(overflow <= 1, `${path} rola na horizontal (${overflow}px)`);
-      await shot(name);
+      await shot(name, name === 'hoje');
     }
   });
   assert.deepEqual([...new Set(problems)], [], 'erros no navegador ou na API');

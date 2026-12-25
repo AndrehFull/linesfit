@@ -30,7 +30,7 @@ export function EvolucaoScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Corpo · força · hábitos" title="Evolução" action={<Button variant="secondary" size="sm" icon="plus" onClick={() => setSheet(true)}>Registrar</Button>} />
+      <PageHead title="Evolução" action={<Button variant="secondary" size="sm" icon="plus" onClick={() => setSheet(true)}>Registrar</Button>} />
       <div className="grid-2 grid-2--wide-left">
         <div className="stack">
           <Card className="holo-card reveal" tone="accent" aria-label="Holograma do corpo">
@@ -57,11 +57,11 @@ function MusclePanel({ insights, selected, onClear }: { insights: BodyInsights; 
     insights.muscles.forEach((m) => { counts[m.state]++; });
     return (
       <Card className="reveal reveal-2">
-        <CardHead eyebrow="Mapa muscular · 7 dias" title="Toque numa região do holograma" sub="Veja volume semanal, último treino e o que o coach está priorizando." />
+        <CardHead title="Músculos nos últimos 7 dias" sub="Toque numa região do corpo para ver séries e recuperação." />
         <div className="legend-grid">
           {(Object.keys(counts) as Array<keyof typeof counts>).map((k) => (
             <div key={k} className="legend-grid__item">
-              <i style={{ background: muscleVisual(k).color, boxShadow: `0 0 10px ${muscleVisual(k).color}` }} aria-hidden="true" />
+              <i style={{ background: muscleVisual(k).color }} aria-hidden="true" />
               <span className="small">{MUSCLE_STATE_LABEL[k]}</span>
               <span className="num">{counts[k]}</span>
             </div>
@@ -106,7 +106,7 @@ function WeightCard({ insights, progress, loading, error, onAdd }: { insights: B
   const first = points[0];
   return (
     <Card className="reveal reveal-3">
-      <CardHead eyebrow="Peso · tendência EMA" title={last ? formatKg(last.value) : 'Sem pesagens'}
+      <CardHead eyebrow="Peso" title={last ? formatKg(last.value) : 'Sem pesagens'}
         sub={first && last && points.length > 1 ? `${formatDelta(last.value - first.value, 'kg')} desde ${formatShortDate(first.date)}` : undefined}
         action={line ? <StatusPill level={line.favorable === null ? 'neutral' : line.favorable ? 'on_track' : 'attention'}>{line.trend === 'up' ? 'Subindo' : line.trend === 'down' ? 'Descendo' : line.trend === 'flat' ? 'Estável' : 'Sem tendência'}</StatusPill> : undefined} />
       {error && !progress ? <ErrorState error={error} /> : loading && !progress ? <Skeleton height={180} /> : points.length >= 2 ? (
@@ -132,7 +132,7 @@ function MeasuresCard({ progress, onAdd }: { progress: ProgressEntry[] | undefin
   }, [progress]);
   return (
     <Card className="reveal reveal-4">
-      <CardHead eyebrow="Medidas com fita" title="Primeira × atual" action={<Button variant="ghost" size="sm" icon="ruler" onClick={onAdd}>Medir</Button>} />
+      <CardHead title="Medidas" action={<Button variant="ghost" size="sm" icon="ruler" onClick={onAdd}>Medir</Button>} />
       {!progress ? <Skeleton height={140} /> : rows.length ? (
         <table className="measures">
           <thead><tr><th scope="col">Medida</th><th scope="col">Início</th><th scope="col">Atual</th><th scope="col">Δ</th></tr></thead>
@@ -159,14 +159,14 @@ function MeasuresCard({ progress, onAdd }: { progress: ProgressEntry[] | undefin
 function LinesCard({ lines }: { lines: MetricLine[] }) {
   return (
     <Card>
-      <CardHead eyebrow="Linhas do holograma" title="Métricas" sub="Cada esfera é um registro real. Sem dado, sem linha." />
+      <CardHead title="Métricas" sub="Cada ponto é um registro seu." />
       <ul className="list">
         {lines.map((l) => {
           const v = helixLook(l); // mesma cor da hélice e da legenda do holograma
           const last = l.points[l.points.length - 1];
           return (
             <li key={l.id} className="list__item">
-              <span className="line-dot" style={{ background: v.color, boxShadow: `0 0 10px ${v.color}` }} aria-hidden="true" />
+              <span className="line-dot" style={{ background: v.color }} aria-hidden="true" />
               <div className="list__main">
                 <p className="list__title">{l.label}</p>
                 <p className="list__sub mono">{last ? `${formatNumber(last.value)} ${l.unit}` : 'sem registros'} · {l.points.length} pts</p>

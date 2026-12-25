@@ -1,7 +1,7 @@
 import {
   API_ROUTES, analyzeMealRequestSchema, apiErrorSchema, bodyInsightsSchema, checkInRequestSchema, checkInSchema,
   coachMessageSchema, coachNoteSchema, coachProposalSchema, completeWorkoutRequestSchema, consentRequestSchema, consentSchema, consentStateSchema,
-  createMealRequestSchema, decideProposalResponseSchema, exerciseSchema, exportSchema, foodSchema,
+  createMealRequestSchema, describeMealRequestSchema, nutritionMenuSchema, decideProposalResponseSchema, exerciseSchema, exportSchema, foodSchema,
   healthResponseSchema, interviewSchema, logSetRequestSchema, loginRequestSchema, mealAnalysisSchema, mealSchema,
   meSchema, nutritionDaySchema, nutritionTargetsSchema, profileSchema, progressEntryRequestSchema,
   progressEntrySchema, registerRequestSchema, sendCoachMessageRequestSchema, sendCoachMessageResponseSchema,
@@ -133,6 +133,8 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     createMeal: (b) => call('createMeal', mealSchema, { body: createMealRequestSchema.parse(b) }),
     deleteMeal: (id) => callVoid('deleteMeal', { params: { id } }),
     analyzeMeal: (b) => call('analyzeMeal', mealAnalysisSchema, { body: analyzeMealRequestSchema.parse(b) }),
+    describeMeal: (b) => call('describeMeal', mealAnalysisSchema, { body: describeMealRequestSchema.parse(b) }),
+    nutritionMenu: () => call('nutritionMenu', nutritionMenuSchema),
     foods: (q) => call('foods', foodSchema.array(), { query: { q } }),
     status: () => call('status', statusSignalSchema.array()),
     body: () => call('body', bodyInsightsSchema),

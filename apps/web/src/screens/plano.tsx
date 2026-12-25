@@ -19,7 +19,7 @@ export function PlanoScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Treino" title="Plano" sub={active.data ? `${active.data.content.name} · versão ${active.data.version}` : undefined} />
+      <PageHead title="Plano" sub={active.data ? `${active.data.content.name} · versão ${active.data.version}` : undefined} />
       <div className="grid-2 grid-2--wide-left">
         <div className="stack">
           {active.error && active.data === undefined ? <ErrorState error={active.error} onRetry={() => void active.reload()} /> : active.data === undefined ? (

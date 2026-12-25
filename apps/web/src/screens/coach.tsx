@@ -36,14 +36,10 @@ export function CoachScreen() {
   return (
     <div className="coach">
       <PageHead
-        eyebrow="Personal + nutricionista"
         title="Coach"
-        action={
-          <span className={cx('pill', mode === 'llm' ? 'pill--cyan' : mode === 'offline' ? 'pill--neutral' : 'pill--violet')} title={mode === 'offline' ? 'Sem IA conectada: respostas por regras' : undefined}>
-            <Icon name={mode === 'offline' ? 'wifiOff' : 'sparkle'} size={14} />
-            {mode === 'llm' ? 'IA ativa' : mode === 'offline' ? 'Modo offline' : 'Coach'}
-          </span>
-        }
+        action={mode === 'offline' ? (
+          <span className="pill pill--neutral" title="Sem IA conectada: respostas por regras"><Icon name="wifiOff" size={14} /> Modo offline</span>
+        ) : undefined}
       />
       <div className="row-between" style={{ marginBottom: 'var(--s-4)' }}>
         <Segmented label="Seções do coach" value={tab} onChange={setTab} options={[{ value: 'chat', label: 'Conversa' }, { value: 'memory', label: 'Memória' }]} />

@@ -1,7 +1,7 @@
 import type {
   BodyInsights, CheckIn, CheckInRequest, CoachMessage, CoachNote, CoachProposal, CompleteWorkoutRequest,
   Consent, ConsentRequest, ConsentState, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
-  InterviewInput, LoginRequest, LogSetRequest, Me, Meal, MealAnalysis, AnalyzeMealRequest, NutritionDay,
+  InterviewInput, LoginRequest, LogSetRequest, Me, Meal, MealAnalysis, AnalyzeMealRequest, DescribeMealRequest, NutritionDay, NutritionMenu,
   NutritionTargets, Profile, ProgressEntry, ProgressEntryRequest, RegisterRequest, SendCoachMessageResponse,
   StartWorkoutRequest, StatusSignal, Today, TrainingPlan, Workout, WorkoutSet, WorkoutSummary,
   MarkReadResponse, UpdateMeRequest,
@@ -45,6 +45,8 @@ export interface LinesFitApi {
   createMeal(body: CreateMealRequest): Promise<Meal>;
   deleteMeal(id: string): Promise<void>;
   analyzeMeal(body: AnalyzeMealRequest): Promise<MealAnalysis>;
+  describeMeal(body: DescribeMealRequest): Promise<MealAnalysis>;
+  nutritionMenu(): Promise<NutritionMenu>;
   foods(q: string): Promise<Food[]>;
   status(): Promise<StatusSignal[]>;
   body(): Promise<BodyInsights>;

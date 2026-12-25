@@ -72,7 +72,7 @@ export function SetLogger({ exercise, setNumber, suggestion, previous, loadStep 
           {RPE_OPTIONS.map((v) => (
             <button key={v} type="button" role="radio" aria-checked={rpe === v} className="scale__btn" onClick={() => setRpe(rpe === v ? null : v)}>
               {v}
-              <small>{v === 10 ? 'falha' : `${10 - v} na reserva`}</small>
+              <small>{v === 10 ? 'falha' : `sobra ${10 - v}`}</small>
             </button>
           ))}
         </div>

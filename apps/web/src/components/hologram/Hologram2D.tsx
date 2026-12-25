@@ -64,8 +64,8 @@ export function Hologram2D({ p, muscles, selected, onSelect }: { p: BodyProporti
       {region('glutes', [{ cx: -p.hip.rx * 0.42, cy: y.hip - 0.03, rx: p.hip.rx * 0.45, ry: 0.09 }, { cx: p.hip.rx * 0.42, cy: y.hip - 0.03, rx: p.hip.rx * 0.45, ry: 0.09 }], 'back', bx)}
       {region('hamstrings', [{ cx: -p.legX, cy: (y.crotch + y.knee) / 2 - 0.02, rx: p.thighR * 0.75, ry: 0.15 }, { cx: p.legX, cy: (y.crotch + y.knee) / 2 - 0.02, rx: p.thighR * 0.75, ry: 0.15 }], 'back', bx)}
       {region('calves', [{ cx: -p.legX, cy: y.knee - 0.1, rx: p.calfR * 0.85, ry: 0.09 }, { cx: p.legX, cy: y.knee - 0.1, rx: p.calfR * 0.85, ry: 0.09 }], 'back', bx)}
-      <text x={X(0) + fx} y={H - 1} textAnchor="middle" fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">FRENTE</text>
-      <text x={X(0) + bx} y={H - 1} textAnchor="middle" fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">COSTAS</text>
+      <text x={X(0) + fx} y={H - 1} textAnchor="middle" fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">Frente</text>
+      <text x={X(0) + bx} y={H - 1} textAnchor="middle" fontSize="11" fill="#7f90a6" fontFamily="var(--font-mono)">Costas</text>
     </svg>
   );
 }

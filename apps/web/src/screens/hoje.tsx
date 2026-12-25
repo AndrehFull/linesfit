@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation';
 import type { CheckInRequest, StatusSignal, Today } from '@linesfit/contracts';
 import { revalidateSoon, useApi, useMutation } from '@/lib/api/hooks';
 import { formatKg, formatLongDate, formatRelative, formatRepRange, formatNumber } from '@/lib/format';
-import { MUSCLE_LABEL, STATUS_AREA_LABEL, PAIN_LABEL } from '@/lib/labels';
+import { MUSCLE_LABEL, STATUS_AREA_LABEL, STATUS_LEVEL_LABEL, PAIN_LABEL } from '@/lib/labels';
 import { stripMarkdown } from '@/lib/markdown';
 import { useToast } from '@/components/ui/Toast';
-import { Button, ButtonLink, Card, CardHead, ErrorState, PageHead, Skeleton, StatusPill } from '@/components/ui/primitives';
+import { Button, ButtonLink, Card, CardHead, ErrorState, PageHead, Skeleton } from '@/components/ui/primitives';
 import { MacroBars, MacroRings } from '@/components/ui/charts';
 import { CheckInCard } from '@/components/checkin/CheckInCard';
-import { Icon } from '@/components/ui/Icon';
+import { NextMeal } from '@/components/nutrition/MealSuggestion';
+import { Icon, type IconName } from '@/components/ui/Icon';
 import { friendlyError } from '@/lib/api/errors';
 
 export function HojeScreen() {
@@ -31,15 +32,8 @@ export function HojeScreen() {
       <PageHead
         eyebrow={formatLongDate(data.date)}
         title={data.greeting}
-        sub={data.streakWeeks > 0 ? `${data.streakWeeks} ${data.streakWeeks === 1 ? 'semana seguida' : 'semanas seguidas'} treinando. Continue assim.` : 'Vamos construir constância, um dia de cada vez.'}
+        sub={data.streakWeeks > 0 ? `${data.streakWeeks} ${data.streakWeeks === 1 ? 'semana seguida' : 'semanas seguidas'} treinando` : undefined}
       />
-      <section aria-labelledby="sig-h" className="stack-sm reveal reveal-2" style={{ marginBottom: 'var(--s-4)' }}>
-        <h2 id="sig-h" className="eyebrow">Estou no caminho?</h2>
-        <div className="grid-cards grid-cards--4">
-          {data.signals.map((s) => <SignalTile key={s.area} s={s} />)}
-        </div>
-      </section>
-
       <div className="grid-2 grid-2--wide-left">
         <div className="stack">
           {!data.checkIn ? (
@@ -58,6 +52,10 @@ export function HojeScreen() {
           <WorkoutCard today={data} />
         </div>
         <div className="stack">
+          <Card className="reveal reveal-3">
+            <h2 className="card__title">Estou no caminho?</h2>
+            <ul className="signals">{data.signals.map((s) => <SignalRow key={s.area} s={s} />)}</ul>
+          </Card>
           <NutritionCard today={data} />
           <CoachCard today={data} />
         </div>
@@ -66,18 +64,18 @@ export function HojeScreen() {
   );
 }
 
-function SignalTile({ s }: { s: StatusSignal }) {
+const SIGNAL_ICON: Record<StatusSignal['area'], IconName> = { training: 'dumbbell', nutrition: 'flame', recovery: 'heart', body: 'scale' };
+
+function SignalRow({ s }: { s: StatusSignal }) {
   return (
-    <div className={`signal signal--${s.level}`}>
-      <div className="row-between">
-        <span className="signal__area">{STATUS_AREA_LABEL[s.area]}</span>
-        <span className="signal__bar" aria-hidden="true" />
+    <li className={`signal signal--${s.level}`}>
+      <span className="signal__icon" aria-hidden="true"><Icon name={SIGNAL_ICON[s.area]} /></span>
+      <div>
+        <p className="signal__top"><span className="signal__area">{STATUS_AREA_LABEL[s.area]}</span><span className="signal__level">{STATUS_LEVEL_LABEL[s.level]}</span></p>
+        <p className="signal__headline">{s.headline}</p>
+        <p className="signal__detail">{s.detail}</p>
       </div>
-      <p className="signal__headline">{s.headline}</p>
-      <p className="signal__detail">{s.detail}</p>
-      <span className="sr-only">Situação: </span>
-      <div style={{ marginTop: 'auto' }}><StatusPill level={s.level} /></div>
-    </div>
+    </li>
   );
 }
 
@@ -113,9 +111,10 @@ function WorkoutCard({ today }: { today: Today }) {
           <p className="small muted">{day.exercises.length} exercícios · {totalSets} séries · ~{estMin} min</p>
         </div>
       </div>
-      <div className="row-wrap" style={{ margin: 'var(--s-3) 0' }}>
-        {day.focus.map((m) => <span key={m} className="pill pill--cyan">{MUSCLE_LABEL[m]}</span>)}
-      </div>
+      {/* nomes como "Peito, ombros e tríceps" já dizem o foco */}
+      {day.focus[0] && !day.name.toLowerCase().includes(MUSCLE_LABEL[day.focus[0]].toLowerCase()) ? (
+        <p className="small muted" style={{ margin: 'var(--s-3) 0' }}>{day.focus.map((m, i) => (i ? MUSCLE_LABEL[m].toLowerCase() : MUSCLE_LABEL[m])).join(', ')}</p>
+      ) : null}
       {nw.adjustedForCheckIn ? (
         <p className="notice notice--amber"><Icon name="info" size={18} /> {nw.adjustedForCheckIn}</p>
       ) : null}
@@ -164,6 +163,7 @@ function NutritionCard({ today }: { today: Today }) {
         <MacroRings totals={n} targets={t} size={148} />
         <div className="grow"><MacroBars totals={n} targets={t} /></div>
       </div>
+      <NextMeal />
     </Card>
   );
 }
@@ -171,10 +171,10 @@ function NutritionCard({ today }: { today: Today }) {
 function CoachCard({ today }: { today: Today }) {
   const m = today.latestCoachMessage;
   return (
-    <Link href="/coach" className="card card--interactive card--violet reveal reveal-4" aria-label="Abrir conversa com o coach">
+    <Link href="/coach" className="card card--interactive reveal reveal-4" aria-label="Abrir conversa com o coach">
       <div className="row-between" style={{ marginBottom: 'var(--s-3)' }}>
         <div className="row">
-          <span className="icon-box icon-box--violet"><Icon name="brain" /></span>
+          <span className="icon-box icon-box--violet"><Icon name="coach" /></span>
           <div>
             <p className="card__title">Coach</p>
             <p className="tiny faint mono">{m ? formatRelative(m.createdAt) : 'sem mensagens'}</p>
@@ -196,7 +196,6 @@ function HojeSkeleton() {
       <span className="sr-only">Carregando o seu dia…</span>
       <Skeleton height={14} width={160} />
       <Skeleton height={36} width="70%" />
-      <div className="grid-cards grid-cards--4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={120} />)}</div>
       <Skeleton height={320} radius={18} />
       <Skeleton height={200} radius={18} />
     </div>

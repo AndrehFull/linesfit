@@ -9,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <BrandMark size={52} />
           <div>
             <p className="auth__name">LinesFit</p>
-            <p className="eyebrow">personal · nutri · coach IA</p>
+            <p className="small muted">Treino, dieta e acompanhamento</p>
           </div>
         </div>
         {children}

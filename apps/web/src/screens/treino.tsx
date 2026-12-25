@@ -134,14 +134,13 @@ function WorkoutRunner({ workout: w, cacheKey, catalog }: { workout: Workout; ca
       <div className="workout__progress" aria-hidden="true"><span style={{ width: `${Math.min(100, (totalDone / Math.max(1, totalPlanned)) * 100)}%` }} /></div>
 
       <nav className="ex-strip" aria-label="Exercícios do treino">
-        {order.map((id, i) => {
+        {order.map((id) => {
           const pe = byId.get(id)!;
           const n = setsFor(id).length;
           return (
             <button key={id} type="button" className={cx('ex-strip__item', id === ex.exerciseId && 'is-current', n >= pe.sets && 'is-done')} aria-current={id === ex.exerciseId ? 'step' : undefined} onClick={() => setCurrentId(id)}>
-              <span className="mono tiny">{String(i + 1).padStart(2, '0')}</span>
               <span className="ex-strip__name">{pe.name}</span>
-              <span className="mono tiny">{n}/{pe.sets}</span>
+              <span className="mono tiny">{n} de {pe.sets}</span>
             </button>
           );
         })}
@@ -294,7 +293,7 @@ function WorkoutDone({ workout: w }: { workout: Workout }) {
       </div>
       <Card tone="violet" className="reveal reveal-3">
         <div className="row" style={{ marginBottom: 'var(--s-3)' }}>
-          <span className="icon-box icon-box--violet"><Icon name="brain" /></span>
+          <span className="icon-box icon-box--violet"><Icon name="coach" /></span>
           <p className="card__title">Análise do coach</p>
         </div>
         {reply ? <Markdown source={reply.content} /> : loading ? <Skeleton height={60} /> : <p className="small muted">O coach está analisando sua sessão. A resposta aparece na conversa em instantes.</p>}

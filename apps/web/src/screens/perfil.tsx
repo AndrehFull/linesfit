@@ -54,7 +54,7 @@ export function PerfilScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Conta e preferências" title="Perfil" />
+      <PageHead title="Perfil" />
       <div className="stack">
         {me.error && !me.data ? <ErrorState error={me.error} onRetry={() => void me.reload()} /> : !me.data ? <Skeleton height={110} radius={18} /> : (
           <Card className="reveal">
@@ -83,7 +83,7 @@ export function PerfilScreen() {
         )}
 
         <Card className="reveal reveal-2">
-          <CardHead eyebrow="Entrevista" title="Seus dados" action={iv ? <Button variant="secondary" size="sm" icon="edit" onClick={() => setEditOpen(true)}>Editar</Button> : undefined} />
+          <CardHead title="Seus dados" action={iv ? <Button variant="secondary" size="sm" icon="edit" onClick={() => setEditOpen(true)}>Editar</Button> : undefined} />
           {profile.error && !profile.data ? <ErrorState error={profile.error} onRetry={() => void profile.reload()} /> : !profile.data ? <Skeleton height={180} /> : iv ? (
             <>
               <dl className="kv">
@@ -105,11 +105,11 @@ export function PerfilScreen() {
         </Card>
 
         <Card className="reveal reveal-3">
-          <CardHead eyebrow="Privacidade" title="Seus dados, suas regras" />
+          <CardHead title="Privacidade" />
           <div className="stack">
             <div className="row-between">
               <div className="row grow">
-                <span className="icon-box icon-box--violet"><Icon name="brain" /></span>
+                <span className="icon-box icon-box--violet"><Icon name="coach" /></span>
                 <div className="grow">
                   <p className="small">Análise por IA</p>
                   <p className="tiny faint">Permite que o coach use seus registros para sugerir ajustes.</p>

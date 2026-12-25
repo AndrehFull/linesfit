@@ -8,7 +8,7 @@ import type {
   ProposalPayload, StatusSignal, TrainingPlan, TrainingPlanContent, Workout, WorkoutSet, LoadSuggestion,
   SendCoachMessageResponse, MealAnalysis, BodySnapshot, Measurements,
 } from '@linesfit/contracts';
-import { MUSCLE_GROUPS } from '@linesfit/contracts';
+import { MUSCLE_GROUPS, mealItemFromFood } from '@linesfit/contracts';
 import { ApiError } from './errors';
 import type { LinesFitApi } from './types';
 import {
@@ -1021,6 +1021,31 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
         limitations: ['Quantidades estimadas pela área do prato', 'Óleo de preparo não é visível'],
         message: 'Identifiquei 4 itens. Revise as quantidades antes de salvar.',
       };
+    }),
+
+    describeMeal: (body) => run((): MealAnalysis => {
+      authed();
+      const items = body.text.split(/,| e /).map((t) => searchFoods(t.replace(/[\d½]+/g, '').trim(), 1)[0]).filter((x) => x !== undefined).map((f) => mealItemFromFood(f, f.household.grams));
+      return items.length
+        ? { status: 'complete', confidence: 'high', items, limitations: [], message: 'Confira as quantidades e salve.' }
+        : { status: 'unavailable', confidence: 'low', items: [], limitations: [], message: 'Não entendi os alimentos. Busque cada um pelo nome.' };
+    }),
+
+    nutritionMenu: () => run(() => {
+      const s = authed();
+      const today = localIsoDate(now());
+      const option = (items: MealItemInput[], id: string, title?: string) => ({ id, title: title ?? items.slice(0, 3).map((i) => i.name).join(', '), items, ...sumMacros(items) });
+      const eaten = new Set(s.meals.filter((m) => localIsoDate(new Date(m.eatenAt)) === today).map((m) => m.mealType));
+      const slots = MEAL_TEMPLATES.map((group, i) => {
+        const mealType = group[0]!.type;
+        const done = eaten.has(mealType);
+        return {
+          key: `${mealType}-${i}`, mealType, status: done ? 'done' as const : 'open' as const,
+          options: done ? [] : group.map((t, n) => option(t.items.map(([id, g]) => mealItemFromFood(FOOD_BY_ID.get(id)!, g)), `${mealType}-${n}`)),
+        };
+      });
+      const frequent = s.meals.slice(-3).map((m) => ({ ...option(m.items.map(({ id: _id, ...it }) => it), m.id), mealType: m.mealType, times: 2 }));
+      return { date: today, slots: s.targets ? slots : [], frequent, notes: [] };
     }),
 
     foods: (q) => run(() => { authed(); return searchFoods(q); }),

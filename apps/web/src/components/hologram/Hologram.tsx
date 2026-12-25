@@ -103,27 +103,28 @@ export function Hologram({ insights, selected, onSelect }: { insights: BodyInsig
     <div className="holo">
       <div ref={stageRef} className="holo__stage" role="img" aria-label={summary}>
         <div className="holo__hud holo__hud--tl" aria-hidden="true">
-          <span>BODY.SCAN</span>
-          <span className="text-cyan">{current ? formatShortDate(current.date) : '—'}</span>
-        </div>
-        <div className="holo__hud holo__hud--tr" aria-hidden="true">
-          <span>{snap ? formatKg(snap.weightKg) : current ? formatKg(current.weightKg) : '—'}</span>
+          <b>{snap ? formatKg(snap.weightKg) : current ? formatKg(current.weightKg) : '—'}</b>
           <span>{current ? `${current.heightCm} cm` : ''}</span>
         </div>
-        {stage}
-        <div className="holo__legend" aria-hidden="true">
-          {insights.lines.map((l) => {
-            const v = helixLook(l);
-            const arrow = l.trend === 'up' ? '↑' : l.trend === 'down' ? '↓' : l.trend === 'flat' ? '→' : '';
-            return (
-              <span key={l.id} className={`holo__legend-item${v.visible ? '' : ' holo__legend-item--empty'}`} style={{ color: v.color }}>
-                <i style={{ background: v.visible ? v.color : 'transparent', borderColor: v.color }} />{l.label}
-                {arrow ? <b className={v.alert ? 'holo__legend-alert' : undefined}>{arrow}</b> : null}
-                {!v.visible ? <small>sem dados</small> : null}
-              </span>
-            );
-          })}
+        <div className="holo__hud holo__hud--tr" aria-hidden="true">
+          <span>Última medição</span>
+          <span>{current ? formatShortDate(current.date) : '—'}</span>
         </div>
+        {stage}
+      </div>
+
+      <div className="holo__legend" aria-hidden="true">
+        {insights.lines.map((l) => {
+          const v = helixLook(l);
+          const arrow = l.trend === 'up' ? '↑' : l.trend === 'down' ? '↓' : l.trend === 'flat' ? '→' : '';
+          return (
+            <span key={l.id} className={`holo__legend-item${v.visible ? '' : ' holo__legend-item--empty'}`}>
+              <i style={{ background: v.visible ? v.color : 'transparent', borderColor: v.color }} />{l.label}
+              {arrow ? <b className={v.alert ? 'holo__legend-alert' : undefined}>{arrow}</b> : null}
+              {!v.visible ? <small>sem dados</small> : null}
+            </span>
+          );
+        })}
       </div>
 
       {canCompare && first && current ? (
