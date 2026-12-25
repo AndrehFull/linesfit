@@ -1,0 +1,68 @@
+import type {
+  BodyInsights, CheckIn, CheckInRequest, CoachMessage, CoachNote, CoachProposal, CompleteWorkoutRequest,
+  ConsentRequest, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
+  InterviewInput, LoginRequest, LogSetRequest, Me, Meal, MealAnalysis, AnalyzeMealRequest, NutritionDay,
+  NutritionTargets, Profile, ProgressEntry, ProgressEntryRequest, RegisterRequest, SendCoachMessageResponse,
+  StartWorkoutRequest, StatusSignal, Today, TrainingPlan, Workout, WorkoutSet, WorkoutSummary,
+} from '@linesfit/contracts';
+import type { API_ROUTES } from '@linesfit/contracts';
+
+export type ProposalStatusFilter = CoachProposal['status'];
+
+/**
+ * Interface única consumida pelas telas. Implementada por `createHttpApi` (API real)
+ * e `createMockApi` (dados em memória). Uma função por rota de `API_ROUTES`.
+ */
+export interface LinesFitApi {
+  health(): Promise<HealthResponse>;
+  register(body: RegisterRequest): Promise<Me>;
+  login(body: LoginRequest): Promise<Me>;
+  logout(): Promise<void>;
+  me(): Promise<Me>;
+  getProfile(): Promise<Profile>;
+  putProfile(body: InterviewInput): Promise<Profile>;
+  consent(body: ConsentRequest): Promise<void>;
+  generatePlan(): Promise<TrainingPlan>;
+  activePlan(): Promise<TrainingPlan | null>;
+  listPlans(): Promise<TrainingPlan[]>;
+  exercises(): Promise<Exercise[]>;
+  today(): Promise<Today>;
+  startWorkout(body: StartWorkoutRequest): Promise<Workout>;
+  listWorkouts(): Promise<WorkoutSummary[]>;
+  getWorkout(id: string): Promise<Workout>;
+  logSet(workoutId: string, body: LogSetRequest): Promise<WorkoutSet>;
+  deleteSet(workoutId: string, setId: string): Promise<void>;
+  completeWorkout(workoutId: string, body: CompleteWorkoutRequest): Promise<Workout>;
+  addProgress(body: ProgressEntryRequest): Promise<ProgressEntry>;
+  listProgress(): Promise<ProgressEntry[]>;
+  checkIn(body: CheckInRequest): Promise<CheckIn>;
+  todayCheckIn(): Promise<CheckIn | null>;
+  nutritionTargets(): Promise<NutritionTargets | null>;
+  nutritionDay(date: string): Promise<NutritionDay>;
+  createMeal(body: CreateMealRequest): Promise<Meal>;
+  deleteMeal(id: string): Promise<void>;
+  analyzeMeal(body: AnalyzeMealRequest): Promise<MealAnalysis>;
+  foods(q: string): Promise<Food[]>;
+  status(): Promise<StatusSignal[]>;
+  body(): Promise<BodyInsights>;
+  coachMessages(params?: { limit?: number; before?: string }): Promise<CoachMessage[]>;
+  sendCoach(text: string): Promise<SendCoachMessageResponse>;
+  markRead(ids?: string[]): Promise<void>;
+  proposals(status?: ProposalStatusFilter): Promise<CoachProposal[]>;
+  acceptProposal(id: string): Promise<DecideProposalResponse>;
+  rejectProposal(id: string): Promise<DecideProposalResponse>;
+  notes(): Promise<CoachNote[]>;
+  deleteNote(id: string): Promise<void>;
+  weeklyReview(): Promise<SendCoachMessageResponse>;
+  export(): Promise<ExportBundle>;
+  deleteAccount(): Promise<void>;
+  /** Extra (ainda fora de API_ROUTES): PATCH /v1/auth/me */
+  updateMe(body: UpdateMeRequest): Promise<Me>;
+}
+
+export interface UpdateMeRequest { displayName?: string; timezone?: string }
+
+/** Garante em tempo de compilação que a interface cobre exatamente as rotas do contrato. */
+export type RouteName = keyof typeof API_ROUTES;
+type _Covers = RouteName extends keyof LinesFitApi ? true : never;
+export const ROUTES_COVERED: _Covers = true;
