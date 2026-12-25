@@ -78,3 +78,7 @@ packages/engine      métricas, regras, alimentos, segurança e agente do coach
 apps/api             NestJS: auth, domínio, coach e agendador
 apps/web             Next.js: telas, holograma e PWA
 ```
+
+## Licença
+
+[MIT](LICENSE).
