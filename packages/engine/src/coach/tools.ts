@@ -1,0 +1,236 @@
+import { z } from 'zod';
+import { coachNoteSchema, isoDate, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
+import type { ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
+import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft } from '../types.js';
+import { findExercise } from '../catalog.js';
+import { formatPerformance } from '../progression.js';
+import { localDate } from '../util.js';
+
+export const toolArgSchemas = {
+  get_recent_workouts: z.object({ limit: z.number().int().min(1).max(20).default(5) }),
+  get_exercise_history: z.object({ exerciseId: z.string().min(1).max(80), limit: z.number().int().min(1).max(20).default(8) }),
+  get_progress: z.object({ days: z.number().int().min(1).max(365).default(30) }),
+  get_nutrition_day: z.object({ date: isoDate.optional().describe('YYYY-MM-DD; padrão: hoje') }),
+  get_check_ins: z.object({ days: z.number().int().min(1).max(60).default(7) }),
+  get_active_plan: z.object({}),
+  get_metrics: z.object({}),
+  save_memory_note: z.object({
+    category: coachNoteSchema.shape.category,
+    content: z.string().trim().min(3).max(300),
+  }),
+  create_proposal: z.object({
+    kind: proposalKindSchema,
+    title: z.string().trim().min(3).max(120),
+    rationale: z.string().trim().min(3).max(1000),
+    evidence: z.array(z.string().max(300)).min(1).max(8),
+    payload: proposalPayloadSchema,
+  }),
+  flag_safety: z.object({
+    rule: z.string().min(1).max(80),
+    severity: safetySeveritySchema,
+    context: z.string().max(300).default(''),
+  }),
+} as const;
+
+export type ToolName = keyof typeof toolArgSchemas;
+
+const DESCRIPTIONS: Record<ToolName, string> = {
+  get_recent_workouts: 'Lista os treinos mais recentes do usuário com séries (carga × reps @RPE).',
+  get_exercise_history: 'Histórico de um exercício (id do catálogo): melhor série e e1RM por sessão.',
+  get_progress: 'Pesagens e medidas corporais dos últimos N dias.',
+  get_nutrition_day: 'Totais de calorias/macros de um dia e as metas.',
+  get_check_ins: 'Check-ins diários (sono, energia, dor muscular, estresse, locais de dor) dos últimos N dias.',
+  get_active_plan: 'Plano de treino ativo completo (dias, exercícios, séries e faixas de reps).',
+  get_metrics: 'Sinais de status, alertas e estado de cada grupo muscular calculados pelo engine.',
+  save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros.',
+  create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none → other). exerciseIds devem existir no catálogo e no plano.',
+  flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
+};
+
+export function toolDefinitions(): LlmToolDefinition[] {
+  return (Object.keys(toolArgSchemas) as ToolName[]).map((name) => {
+    const schema = z.toJSONSchema(toolArgSchemas[name], { io: 'input' }) as Record<string, unknown>;
+    delete schema.$schema;
+    return { name, description: DESCRIPTIONS[name], parameters: schema };
+  });
+}
+
+/* ------------------------- compact serializers ------------------------- */
+
+export function compactWorkout(w: Workout, timezone: string): Record<string, unknown> {
+  const byExercise = new Map<string, Workout['sets']>();
+  for (const s of w.sets) byExercise.set(s.exerciseName || s.exerciseId, [...(byExercise.get(s.exerciseName || s.exerciseId) ?? []), s]);
+  const sets = [...byExercise.entries()].map(([name, ss]) => {
+    const perf = formatPerformance(ss);
+    const rpes = ss.map((s) => s.rpe).filter((r): r is number => r !== null);
+    return `${name}: ${perf ?? '—'}${rpes.length ? ` @RPE ${rpes.join('/')}` : ''}`;
+  });
+  return { date: localDate(w.completedAt ?? w.startedAt, timezone), name: w.name, status: w.status, effort: w.perceivedEffort, notes: w.notes, sets };
+}
+
+export function compactPlan(plan: TrainingPlan | null): Record<string, unknown> | null {
+  if (!plan) return null;
+  return {
+    name: plan.content.name, split: plan.content.split, deload: plan.content.deload, weeks: plan.content.weeks,
+    startedAt: plan.createdAt.slice(0, 10),
+    days: plan.content.days.map((d) => ({ key: d.key, name: d.name, exercises: d.exercises.map((e) => `${e.exerciseId} (${e.name}) ${e.sets}x${e.repMin}-${e.repMax}`) })),
+  };
+}
+
+/* ---------------------------- validation ------------------------------- */
+
+const PAYLOAD_KIND: Record<ProposalPayload['type'], ProposalDraft['kind']> = {
+  swap_exercise: 'swap_exercise', adjust_volume: 'adjust_volume', deload: 'deload', new_block: 'new_block',
+  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', none: 'other',
+};
+
+/** semantic checks beyond the zod schema; returns an error message or null */
+export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): string | null {
+  if (PAYLOAD_KIND[p.payload.type] !== p.kind) return `kind "${p.kind}" não corresponde a payload.type "${p.payload.type}" (esperado kind "${PAYLOAD_KIND[p.payload.type]}")`;
+  const payload = p.payload;
+  if (payload.type === 'swap_exercise') {
+    const from = findExercise(payload.fromExerciseId);
+    const to = findExercise(payload.toExerciseId);
+    if (!from) return `fromExerciseId "${payload.fromExerciseId}" não existe no catálogo`;
+    if (!to) return `toExerciseId "${payload.toExerciseId}" não existe no catálogo`;
+    if (from.id === to.id) return 'fromExerciseId e toExerciseId são iguais';
+    if (plan) {
+      const day = plan.content.days.find((d) => d.key === payload.dayKey);
+      if (!day) return `dayKey "${payload.dayKey}" não existe no plano ativo (dias: ${plan.content.days.map((d) => d.key).join(', ')})`;
+      if (!day.exercises.some((e) => e.exerciseId === from.id)) return `${from.id} não está no dia ${payload.dayKey}`;
+    }
+  }
+  if (payload.type === 'adjust_volume') {
+    if (!findExercise(payload.exerciseId)) return `exerciseId "${payload.exerciseId}" não existe no catálogo`;
+    if (plan) {
+      const day = plan.content.days.find((d) => d.key === payload.dayKey);
+      if (!day) return `dayKey "${payload.dayKey}" não existe no plano ativo`;
+      if (!day.exercises.some((e) => e.exerciseId === payload.exerciseId)) return `${payload.exerciseId} não está no dia ${payload.dayKey}`;
+    }
+  }
+  if (payload.type === 'reduce_days' && plan && payload.daysPerWeek >= plan.content.days.length) {
+    return `reduce_days exige menos dias que o plano atual (${plan.content.days.length})`;
+  }
+  if (['swap_exercise', 'adjust_volume', 'deload', 'new_block', 'reduce_days'].includes(payload.type) && !plan) {
+    return 'não há plano ativo para aplicar esta proposta';
+  }
+  return null;
+}
+
+export function proposalKey(payload: ProposalPayload): string {
+  return JSON.stringify(payload, Object.keys(payload).sort());
+}
+
+/* ----------------------------- executor -------------------------------- */
+
+export interface ToolRunState {
+  proposalIds: string[];
+  noteIds: string[];
+  proposalKeys: Set<string>;
+  safety: SafetySeverity | null;
+  toolCalls: Array<{ name: string; ok: boolean }>;
+}
+
+const SEV_RANK: Record<SafetySeverity, number> = { info: 0, warning: 1, blocking: 2, urgent: 3 };
+export function maxSeverity(a: SafetySeverity | null, b: SafetySeverity | null): SafetySeverity | null {
+  if (!a) return b;
+  if (!b) return a;
+  return SEV_RANK[a] >= SEV_RANK[b] ? a : b;
+}
+
+const MAX_RESULT_CHARS = 6000;
+function serialize(value: unknown): string {
+  const s = JSON.stringify(value);
+  return s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}…(truncado)` : s;
+}
+
+/** runs one tool call; always resolves to the string content of the tool message */
+export async function executeTool(name: string, rawArgs: string, tools: CoachToolHandlers, context: CoachContext, state: ToolRunState): Promise<string> {
+  const fail = (error: string, extra: Record<string, unknown> = {}): string => {
+    state.toolCalls.push({ name, ok: false });
+    return serialize({ ok: false, error, ...extra });
+  };
+  if (!(name in toolArgSchemas)) return fail(`ferramenta desconhecida: ${name}`);
+  const toolName = name as ToolName;
+  let json: unknown;
+  try {
+    json = rawArgs.trim() ? JSON.parse(rawArgs) : {};
+  } catch {
+    return fail('argumentos não são JSON válido; corrija e tente novamente');
+  }
+  const parsed = toolArgSchemas[toolName].safeParse(json);
+  if (!parsed.success) {
+    return fail('argumentos inválidos; corrija e chame novamente', { issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
+  }
+  try {
+    const result = await runParsed(toolName, parsed.data, tools, context, state);
+    if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+      state.toolCalls.push({ name, ok: false });
+      return serialize(result);
+    }
+    state.toolCalls.push({ name, ok: true });
+    return serialize(result);
+  } catch (err) {
+    return fail(`erro ao executar ferramenta: ${err instanceof Error ? err.message.slice(0, 200) : 'desconhecido'}`);
+  }
+}
+
+async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers, context: CoachContext, state: ToolRunState): Promise<unknown> {
+  const tz = context.timezone;
+  switch (name) {
+    case 'get_recent_workouts': {
+      const a = args as z.infer<typeof toolArgSchemas.get_recent_workouts>;
+      const ws = await tools.getRecentWorkouts({ limit: a.limit });
+      return { workouts: ws.map((w) => compactWorkout(w, tz)) };
+    }
+    case 'get_exercise_history': {
+      const a = args as z.infer<typeof toolArgSchemas.get_exercise_history>;
+      if (!findExercise(a.exerciseId)) return { ok: false, error: `exerciseId "${a.exerciseId}" não existe no catálogo` };
+      return { exerciseId: a.exerciseId, history: await tools.getExerciseHistory({ exerciseId: a.exerciseId, limit: a.limit }) };
+    }
+    case 'get_progress': {
+      const a = args as z.infer<typeof toolArgSchemas.get_progress>;
+      const entries = await tools.getProgress({ days: a.days });
+      return { entries: entries.map((p) => ({ date: localDate(p.recordedAt, tz), weightKg: p.weightKg, measurements: p.measurements })) };
+    }
+    case 'get_nutrition_day': {
+      const a = args as z.infer<typeof toolArgSchemas.get_nutrition_day>;
+      return tools.getNutritionDay({ date: a.date ?? localDate(context.now, tz) });
+    }
+    case 'get_check_ins': {
+      const a = args as z.infer<typeof toolArgSchemas.get_check_ins>;
+      const list = await tools.getCheckIns({ days: a.days });
+      return { checkIns: list.map((c) => ({ date: c.date, sleep: c.sleepQuality, sleepHours: c.sleepHours, energy: c.energy, soreness: c.soreness, stress: c.stress, pain: c.painLocations, notes: c.notes })) };
+    }
+    case 'get_active_plan':
+      return { plan: compactPlan(await tools.getActivePlan()) };
+    case 'get_metrics':
+      return tools.getMetrics();
+    case 'save_memory_note': {
+      const a = args as z.infer<typeof toolArgSchemas.save_memory_note>;
+      const dup = context.notes.some((n) => n.content.trim().toLowerCase() === a.content.trim().toLowerCase());
+      if (dup) return { ok: false, error: 'nota já existe na memória' };
+      const { id } = await tools.saveMemoryNote({ category: a.category, content: a.content });
+      state.noteIds.push(id);
+      return { ok: true, id };
+    }
+    case 'create_proposal': {
+      const a = args as z.infer<typeof toolArgSchemas.create_proposal>;
+      const draft: ProposalDraft = { kind: a.kind, title: a.title, rationale: a.rationale, evidence: a.evidence, payload: a.payload };
+      const error = validateProposal(draft, context.activePlan);
+      if (error) return { ok: false, error };
+      const key = proposalKey(draft.payload);
+      if (state.proposalKeys.has(key)) return { ok: false, error: 'proposta duplicada nesta conversa' };
+      const { id } = await tools.createProposal(draft);
+      state.proposalKeys.add(key);
+      state.proposalIds.push(id);
+      return { ok: true, id };
+    }
+    case 'flag_safety': {
+      const a = args as z.infer<typeof toolArgSchemas.flag_safety>;
+      await tools.flagSafety({ rule: a.rule, severity: a.severity, context: a.context });
+      state.safety = maxSeverity(state.safety, a.severity);
+      return { ok: true };
+    }
+  }
+}
