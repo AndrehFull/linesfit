@@ -119,3 +119,22 @@ it('treino já feito: entra no histórico uma vez só', async () => {
   const again = await tool('log_workout', { ...w, name: 'De novo' });
   expect((await accept(again.proposals[0]!.id)).status).toBe(409);
 });
+
+it('cancelar treino: só o que está aberto, só depois do aceite e nunca um concluído', async () => {
+  expect((await tool('cancel_workout', {})).result.error).toContain('não há treino em andamento');
+  const start = async () => (await agent.post('/v1/workouts').send({ dayKey: 'A' })).body as { id: string; name: string; plannedExercises: Array<{ exerciseId: string }> };
+  const w = await start();
+  await agent.post(`/v1/workouts/${w.id}/sets`).send({ exerciseId: w.plannedExercises[0]!.exerciseId, setNumber: 1, loadKg: 40, repetitions: 10, rpe: null });
+  expect((await tool('cancel_workout', {}, other)).result.ok).toBe(false);
+  const { result, proposals } = await tool('cancel_workout', {});
+  expect(result).toMatchObject({ ok: true, name: w.name, setsLogged: 1 });
+  expect((await agent.get(`/v1/workouts/${w.id}`)).status).toBe(200);
+  expect((await accept(proposals[0]!.id)).status).toBeLessThan(300);
+  expect((await agent.get(`/v1/workouts/${w.id}`)).status).toBe(404);
+
+  const again = await start();
+  const late = (await tool('cancel_workout', {})).proposals[0]!;
+  await agent.post(`/v1/workouts/${again.id}/complete`).send({ perceivedEffort: 7, notes: '' });
+  expect((await accept(late.id)).status).toBe(409);
+  expect((await agent.get(`/v1/workouts/${again.id}`)).body.status).toBe('completed');
+});

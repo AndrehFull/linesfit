@@ -756,6 +756,8 @@ export const proposalPayloadSchema = z.discriminatedUnion('type', [
     changes: z.array(menuChangeSchema.extend({ before: z.string().nullable(), energyKcal: z.number(), proteinGrams: z.number() })).max(8),
   }),
   z.object({ type: z.literal('delete_meal'), mealId: uuidSchema, date: isoDate, mealType: mealTypeSchema, summary: z.string().max(400) }),
+  /** apaga o treino em andamento, com as séries */
+  z.object({ type: z.literal('cancel_workout'), workoutId: uuidSchema, name: z.string().max(200) }),
   /** treino já feito, contado na conversa */
   z.object({
     type: z.literal('log_workout'), date: isoDate, name: z.string().trim().min(3).max(60), dayKey: z.string().max(4).nullable(),

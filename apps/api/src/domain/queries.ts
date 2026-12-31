@@ -73,6 +73,13 @@ export async function findWorkoutRow(db: DbExecutor, user: Scope, id: string): P
   return row ?? null;
 }
 
+/** Apaga o treino só se ainda estiver em andamento: o histórico concluído nunca sai por aqui. Séries saem em cascata. */
+export async function deleteOpenWorkout(db: DbExecutor, user: Scope, id: string): Promise<boolean> {
+  const gone = await db.delete(workouts)
+    .where(and(owned(workouts, user), eq(workouts.id, id), eq(workouts.status, 'in_progress'))).returning({ id: workouts.id });
+  return gone.length > 0;
+}
+
 export async function loadWorkout(db: DbExecutor, user: Scope, id: string): Promise<Workout | null> {
   const row = await findWorkoutRow(db, user, id);
   if (!row) return null;

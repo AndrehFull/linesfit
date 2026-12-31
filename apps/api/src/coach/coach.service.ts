@@ -23,7 +23,7 @@ import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
 import { requireAiConsent } from '../domain/consent.js';
 import { sumTotals } from '../domain/nutrition-math.js';
-import { findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
+import { deleteOpenWorkout, findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
 import { ActivitiesService } from '../activities/activities.module.js';
 import { cardioFor } from '../activities/cardio.js';
@@ -341,7 +341,7 @@ export class CoachService {
    * - nutrition_target → novas metas (energia/proteína; carbo recalculado);
    * - log_activity → registra a atividade que o usuário contou;
    * - today_workout → inicia um treino avulso, só de hoje;
-   * - menu_change → trocas no cardápio e/ou refeições por dia; delete_meal → apaga a refeição; log_workout → treino já feito;
+   * - menu_change → trocas no cardápio e/ou refeições por dia; delete_meal → apaga a refeição; cancel_workout → apaga o treino em andamento; log_workout → treino já feito;
    * - none/other → só registra o aceite.
    */
   async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
@@ -398,6 +398,8 @@ export class CoachService {
     } else if (payload.type === 'delete_meal') {
       const gone = await this.db.delete(meals).where(and(owned(meals, user), eq(meals.id, payload.mealId))).returning({ id: meals.id });
       if (!gone.length) throw new ConflictException('Essa refeição já não existe mais.');
+    } else if (payload.type === 'cancel_workout') {
+      if (!(await deleteOpenWorkout(this.db, user, payload.workoutId))) throw new ConflictException('Esse treino não está mais em andamento.');
     } else if (payload.type === 'log_workout') {
       await this.logPastWorkout(user, payload);
     } else if (payload.type !== 'none') {

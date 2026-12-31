@@ -1,7 +1,7 @@
 # LinesFit — saídas do coach por cenário (modo offline)
 
 Gerado por `test/scenarios/scenarios.test.ts`. Revise as mudanças de texto e atualize com `npx vitest run -u`.
-Data fixa dos cenários: 2026-12-20 20:00 (America/Sao_Paulo). Prompt: coach-v8.
+Data fixa dos cenários: 2026-12-20 20:00 (America/Sao_Paulo). Prompt: coach-v9.
 
 ## S01 — Iniciante progredindo bem
 

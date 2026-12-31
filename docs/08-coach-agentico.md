@@ -45,7 +45,7 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 3. O LLM pode chamar ferramentas (tool calling, convertido pelo client de cada provedor):
    - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_meal_history`, `get_menu`, `get_check_ins`, `search_exercises`, `get_active_plan`, `get_metrics`;
    - registro direto do que o usuário contou: `log_meal`, `log_progress` (peso e medidas, um por dia), `log_check_in` (só hoje);
-   - propostas, que só valem com o aceite: `create_proposal`, `change_menu` (cardápio), `delete_meal`, `log_workout` (treino já feito);
+   - propostas, que só valem com o aceite: `create_proposal`, `change_menu` (cardápio), `delete_meal`, `cancel_workout` (treino em andamento), `log_workout` (treino já feito);
    - outras escritas: `save_memory_note`, `flag_safety`.
    - argumentos nunca são obrigatórios e nulos ao mesmo tempo: o provedor descarta nulos (`change_menu` usa "always"/"all").
 4. Antes do LLM, `screenUserText` (engine) detecta sinais de risco (dor aguda, sintomas cardíacos, transtorno alimentar, autolesão). Severidade `urgent`/`blocking` → resposta de segurança fixa, flag salva, sem prescrição.

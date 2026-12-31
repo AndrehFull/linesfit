@@ -9,7 +9,7 @@ import type { AuthUser } from '../common/types.js';
 import { CoachEventsService } from '../coach/coach-events.service.js';
 import { InjectDb } from '../database/database.module.js';
 import { parsePlannedExercises, toWorkout, toWorkoutSet, toWorkoutSummary } from '../domain/mappers.js';
-import { activePlanRow, findCheckInByDate, findWorkoutRow, latestInterview, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
+import { activePlanRow, deleteOpenWorkout, findCheckInByDate, findWorkoutRow, latestInterview, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
 import { localDate } from '../common/time.js';
 import { EngineGateway } from '../engine/engine.gateway.js';
 
@@ -140,12 +140,8 @@ export class WorkoutsService {
     return workout;
   }
 
-  /** Só apaga treino em andamento: o histórico concluído nunca sai por aqui. As séries saem em cascata. */
   async cancel(user: AuthUser, id: string): Promise<void> {
-    const deleted = await this.db.delete(workouts)
-      .where(and(owned(workouts, user), eq(workouts.id, id), eq(workouts.status, 'in_progress')))
-      .returning({ id: workouts.id });
-    if (deleted.length > 0) return;
+    if (await deleteOpenWorkout(this.db, user, id)) return;
     if (await findWorkoutRow(this.db, user, id)) throw new ConflictException('Este treino já foi concluído e não pode ser cancelado.');
     throw workoutNotFound();
   }

@@ -4,7 +4,7 @@ import { useCallback, useMemo } from 'react';
 import type { ProposalPayload } from '@linesfit/contracts';
 import { useRouter } from 'next/navigation';
 import { getApi } from './api';
-import { invalidate, useApi } from './api/hooks';
+import { invalidate, mutateCache, useApi } from './api/hooks';
 import { useToast } from '@/components/ui/Toast';
 import { friendlyError } from './api/errors';
 
@@ -16,7 +16,7 @@ export function useExerciseNames(): Record<string, string> {
 
 /** Aceitar/recusar proposta com revalidação de tudo que pode mudar. */
 const DONE: Partial<Record<ProposalPayload['type'], string>> = {
-  log_activity: 'Atividade registrada', menu_change: 'Cardápio atualizado', delete_meal: 'Refeição apagada', log_workout: 'Treino registrado',
+  log_activity: 'Atividade registrada', menu_change: 'Cardápio atualizado', delete_meal: 'Refeição apagada', log_workout: 'Treino registrado', cancel_workout: 'Treino cancelado',
 };
 
 export function useProposalActions() {
@@ -27,6 +27,12 @@ export function useProposalActions() {
     try {
       const r = await getApi().acceptProposal(id);
       toast.show(r.workoutId ? 'Treino pronto. Bom treino!' : r.plan ? `Plano atualizado para a versão ${r.plan.version}` : r.targets ? 'Metas nutricionais atualizadas' : DONE[r.proposal.payload.type] ?? 'Proposta aceita', 'success');
+      if (r.proposal.payload.type === 'cancel_workout') {
+        // sem isto a tela do treino apagado ainda abriria do cache
+        const key = `workout:${r.proposal.payload.workoutId}`;
+        mutateCache(key, () => undefined);
+        void invalidate(key);
+      }
       await refresh();
       if (r.workoutId) router.push(`/treino/${r.workoutId}`);
       return r;

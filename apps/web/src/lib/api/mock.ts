@@ -768,11 +768,13 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
     let plan: TrainingPlan | null = null;
     let targets: NutritionTargets | null = null;
     if (decision === 'accepted') {
+      const { payload } = p;
+      if (payload.type === 'cancel_workout') s.workouts = s.workouts.filter((w) => w.id !== payload.workoutId || w.status === 'completed');
       const active = activePlanOf(s);
       if (p.payload.type === 'nutrition_target' && s.targets) {
         s.targets = { ...s.targets, energyKcal: p.payload.energyKcal, proteinGrams: p.payload.proteinGrams, carbohydrateGrams: Math.max(0, Math.round((p.payload.energyKcal - p.payload.proteinGrams * 4 - s.targets.fatGrams * 9) / 4)), explanation: `Meta ajustada pelo coach: ${p.title}.` };
         targets = s.targets;
-      } else if (active && !['none', 'log_activity', 'menu_change', 'delete_meal', 'log_workout'].includes(p.payload.type)) {
+      } else if (active && !['none', 'log_activity', 'menu_change', 'delete_meal', 'cancel_workout', 'log_workout'].includes(p.payload.type)) {
         let content = active.content;
         if (p.payload.type === 'new_block' || p.payload.type === 'reduce_days') {
           const iv = s.profile.interview;

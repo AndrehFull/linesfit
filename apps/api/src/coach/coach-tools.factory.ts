@@ -127,6 +127,7 @@ export class CoachToolsFactory {
           topFoods: [...names].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, times]) => ({ name, times })),
         };
       },
+      findOpenWorkout: async () => (await loadWorkouts(db, user, { status: 'in_progress', limit: 1 }))[0] ?? null,
       findMeal: async ({ id }) => {
         const [row] = await db.select({ at: meals.eatenAt }).from(meals).where(and(owned(meals, user), eq(meals.id, id))).limit(1);
         if (!row) return null;

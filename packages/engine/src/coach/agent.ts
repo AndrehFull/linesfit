@@ -20,7 +20,7 @@ function addUsage(a: LlmUsage | null, b: LlmUsage): LlmUsage {
   };
 }
 
-const CLAIMS_PROPOSAL = /\b(?:deixei|criei|montei|fiz|coloquei|mandei|preparei)\b[^.!?\n]{0,80}\bpropost|\bpropus\b|\bproposta (?:criada|enviada|pronta)\b|\*\*proposta:?\*\*/;
+const CLAIMS_PROPOSAL = /\b(?:deixei|criei|montei|fiz|coloquei|mandei|preparei)\b[^.!?\n]{0,80}\bpropost|\bpropus\b|\bproposta (?:criada|enviada|pronta)\b|\*\*proposta:?\*\*|\bcancelei\b[^.!?\n]{0,40}\btreino/;
 const RECORD_TOOLS = ['log_meal', 'log_progress', 'log_check_in'];
 const CLAIMS_RECORD = /\bregistrei\b|\bcorrigi\b|\bcorrigido:/;
 
@@ -163,7 +163,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
         // dizer que fez sem ter feito é o pior erro possível aqui: confere uma vez
         checked = true;
         messages.push({ role: 'assistant', content: text });
-        messages.push({ role: 'user', content: `[verificação do app, não é o usuário] Sua resposta diz que ${claim === 'proposal' ? 'há uma proposta, mas nenhuma ferramenta de proposta (create_proposal, change_menu, delete_meal, log_workout)' : 'algo foi registrado, mas nenhuma ferramenta de registro (log_meal, log_progress, log_check_in, log_workout)'} foi concluída nesta conversa. Se é o que ele pediu, chame a ferramenta agora. Depois escreva a resposta final completa para o usuário, sem citar esta verificação. Se você falava de algo antigo, repita a resposta.` });
+        messages.push({ role: 'user', content: `[verificação do app, não é o usuário] Sua resposta diz que ${claim === 'proposal' ? 'há uma proposta, mas nenhuma ferramenta de proposta (create_proposal, change_menu, delete_meal, cancel_workout, log_workout)' : 'algo foi registrado, mas nenhuma ferramenta de registro (log_meal, log_progress, log_check_in, log_workout)'} foi concluída nesta conversa. Se é o que ele pediu, chame a ferramenta agora. Depois escreva a resposta final completa para o usuário, sem citar esta verificação. Se você falava de algo antigo, repita a resposta.` });
         continue;
       }
       if (claim && !(claim === 'proposal' && context.recentProposals?.some((p) => p.status === 'pending')) && !(claim === 'record' && context.mealsToday?.length)) {

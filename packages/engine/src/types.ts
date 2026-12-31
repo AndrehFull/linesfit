@@ -202,6 +202,8 @@ export interface CoachToolHandlers {
   /** calcula a mudança de cardápio pedida, sem gravar */
   draftMenuChange(request: MenuRequest): Promise<MenuDraft>;
   getMealHistory(args: { from: string; to: string; food?: string | undefined }): Promise<MealHistory>;
+  /** treino em andamento (no máximo um) */
+  findOpenWorkout(): Promise<Workout | null>;
   findMeal(args: { id: string }): Promise<(LoggedMeal & { date: string }) | null>;
   /** uma pesagem por dia: a do mesmo dia é corrigida. `suspicious` = muito diferente da última e não gravada */
   logProgress(args: { date: string; weightKg?: number | undefined; measurements: Measurements; confirmed: boolean }): Promise<{ id: string; updated: boolean } | { suspicious: true; lastKg: number }>;

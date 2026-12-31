@@ -70,8 +70,8 @@ function PayloadDetails({ payload: p, names = {} }: { payload: ProposalPayload; 
   return null;
 }
 
-const ACCEPT_LABEL: Partial<Record<ProposalPayload['type'], string>> = { today_workout: 'Iniciar treino', delete_meal: 'Apagar', log_workout: 'Registrar', log_activity: 'Registrar' };
-const KIND_LABEL: Partial<Record<ProposalPayload['type'], string>> = { menu_change: 'Cardápio', delete_meal: 'Apagar refeição', log_workout: 'Registrar treino', log_activity: 'Registrar atividade', today_workout: 'Treino de hoje' };
+const ACCEPT_LABEL: Partial<Record<ProposalPayload['type'], string>> = { today_workout: 'Iniciar treino', delete_meal: 'Apagar', cancel_workout: 'Cancelar treino', log_workout: 'Registrar', log_activity: 'Registrar' };
+const KIND_LABEL: Partial<Record<ProposalPayload['type'], string>> = { menu_change: 'Cardápio', delete_meal: 'Apagar refeição', cancel_workout: 'Cancelar treino', log_workout: 'Registrar treino', log_activity: 'Registrar atividade', today_workout: 'Treino de hoje' };
 
 export function ProposalCard({ proposal, onAccept, onReject, names, compact }: {
   proposal: CoachProposal;

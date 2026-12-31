@@ -65,6 +65,7 @@ export const toolArgSchemas = {
     food: z.string().trim().min(3).max(40).optional().describe('só refeições com este alimento, ex.: "pizza"'),
   }),
   delete_meal: z.object({ mealId: z.string().uuid() }),
+  cancel_workout: z.object({}),
   log_progress: z.object({
     date: isoDate.optional().describe('padrão: hoje'), weightKg: z.number().min(30).max(300).optional(),
     measurements: measurementsSchema.optional().describe('em cm'),
@@ -121,6 +122,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   change_menu: 'Cria a proposta de mudança no cardápio: trocar uma refeição de um dia, fixar uma refeição para sempre, montar vários dias, mudar quantas refeições por dia ou voltar ao automático. Você escolhe os alimentos; o app calcula as quantidades. Junte tudo numa chamada só.',
   get_meal_history: 'O que ele registrou de comida num período (até 92 dias): total por dia, médias, alimentos mais comuns e, em até 5 dias ou buscando um alimento, as refeições com id e itens.',
   delete_meal: 'Cria a proposta de apagar uma refeição registrada (ele confirma com um toque). Pegue o id em mealsToday, mealsRecent ou get_meal_history.',
+  cancel_workout: 'Cria a proposta de cancelar o treino que está aberto agora no app (apaga o treino e as séries dele; ele confirma com um toque). O app acha o treino sozinho. Não serve para treino concluído.',
   log_progress: 'Registra na hora o peso e/ou medidas que ele informou. Um registro por dia: se já houver, corrige.',
   log_check_in: 'Registra ou corrige o check-in de hoje (sono, energia, dor muscular e estresse de 1 a 5; dores). Mande só o que ele disse.',
   log_workout: 'Cria a proposta de registrar um treino que ele JÁ fez fora do app (exercícios, cargas e repetições), para ele confirmar. exerciseIds do catálogo.',
@@ -161,7 +163,7 @@ export function compactPlan(plan: TrainingPlan | null): Record<string, unknown> 
 
 const PAYLOAD_KIND: Record<ProposalPayload['type'], ProposalDraft['kind']> = {
   swap_exercise: 'swap_exercise', adjust_volume: 'adjust_volume', deload: 'deload', new_block: 'new_block',
-  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', add_exercise: 'other', today_workout: 'other', menu_change: 'other', delete_meal: 'other', log_workout: 'other', none: 'other',
+  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', add_exercise: 'other', today_workout: 'other', menu_change: 'other', delete_meal: 'other', cancel_workout: 'other', log_workout: 'other', none: 'other',
 };
 
 /** semantic checks beyond the zod schema; returns an error message or null */
@@ -269,9 +271,9 @@ const MAX_RESULT_CHARS = 6000;
  * Limites de escrita por execução do agente. Mesmo com prompt injection (texto do usuário, notas de memória),
  * uma execução não consegue inundar a memória, as propostas ou os sinais de segurança.
  */
-export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2, log_meal: 6, change_menu: 2, delete_meal: 2, log_workout: 2, log_progress: 3, log_check_in: 2 } as const;
+export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2, log_meal: 6, change_menu: 2, delete_meal: 2, cancel_workout: 2, log_workout: 2, log_progress: 3, log_check_in: 2 } as const;
 /** todas criam proposta e dividem o mesmo limite */
-const PROPOSAL_TOOLS: readonly string[] = ['create_proposal', 'change_menu', 'delete_meal', 'log_workout'];
+const PROPOSAL_TOOLS: readonly string[] = ['create_proposal', 'change_menu', 'delete_meal', 'cancel_workout', 'log_workout'];
 function serialize(value: unknown): string {
   const s = JSON.stringify(value);
   return s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}…(truncado)` : s;
@@ -434,6 +436,17 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
       const summary = meal.items.join(', ').slice(0, 400);
       const made = await propose({ kind: 'other', title: `Apagar refeição de ${meal.date.slice(8)}/${meal.date.slice(5, 7)}`, rationale: `Sai do dia: ${meal.kcal} kcal e ${meal.proteinG} g de proteína.`, evidence: [], payload: { type: 'delete_meal', mealId: a.mealId, date: meal.date, mealType: meal.mealType, summary } }, tools, state);
       return made.ok ? { ...made, meal } : made;
+    }
+    case 'cancel_workout': {
+      const open = await tools.findOpenWorkout();
+      if (!open) return { ok: false, error: 'não há treino em andamento; diga isso a ele. Treino concluído não pode ser cancelado' };
+      const n = open.sets.length;
+      const made = await propose({
+        kind: 'other', title: `Cancelar treino: ${open.name}`.slice(0, 120), evidence: [],
+        rationale: n ? `As séries registradas nele (${n} até agora) serão apagadas. Para guardar o que já fez, recuse e use “Concluir treino”.` : 'Nada foi registrado nele. O treino é apagado e você pode começar outro.',
+        payload: { type: 'cancel_workout', workoutId: open.id, name: open.name.slice(0, 200) },
+      }, tools, state);
+      return made.ok ? { ...made, name: open.name, startedOn: localDate(open.startedAt, tz), setsLogged: n } : made;
     }
     case 'log_progress': {
       const a = args as z.infer<typeof toolArgSchemas.log_progress>;

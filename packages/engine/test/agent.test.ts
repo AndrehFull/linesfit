@@ -5,10 +5,10 @@ import { coachContext, recordingTools } from './fixtures.js';
 const call = (name: string, args: unknown, id = `c-${name}`) => ({ toolCalls: [{ id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }] });
 
 describe('toolDefinitions', () => {
-  it('21 ferramentas com JSON Schema', () => {
+  it('22 ferramentas com JSON Schema', () => {
     const defs = toolDefinitions();
     expect(defs.map((d) => d.name).sort()).toEqual([
-      'change_menu', 'create_proposal', 'delete_meal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_meal_history', 'get_menu', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'log_check_in', 'log_meal', 'log_progress', 'log_workout', 'save_memory_note', 'search_exercises', 'search_history',
+      'cancel_workout', 'change_menu', 'create_proposal', 'delete_meal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_meal_history', 'get_menu', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'log_check_in', 'log_meal', 'log_progress', 'log_workout', 'save_memory_note', 'search_exercises', 'search_history',
     ]);
     for (const d of defs) {
       expect(d.parameters.type).toBe('object');
@@ -43,7 +43,7 @@ describe('runCoachAgent com LLM', () => {
     expect(r.model).toBe('mock-model');
     expect(r.provider).toBe('mock');
     expect(r.promptVersion).toBe(COACH_PROMPT_VERSION);
-    expect(COACH_PROMPT_VERSION).toBe('coach-v8');
+    expect(COACH_PROMPT_VERSION).toBe('coach-v9');
     // segunda chamada recebeu o resultado da ferramenta
     const second = llm.calls[1]!.messages;
     const toolMsg = second.find((m) => m.role === 'tool')!;
@@ -52,7 +52,7 @@ describe('runCoachAgent com LLM', () => {
     // system prompt + contexto + ferramentas
     expect(String(llm.calls[0]!.messages[0]!.content)).toMatch(/personal trainer/);
     expect(String(llm.calls[0]!.messages[1]!.content)).toMatch(/"goal":"hypertrophy"/);
-    expect(llm.calls[0]!.options.tools).toHaveLength(21);
+    expect(llm.calls[0]!.options.tools).toHaveLength(22);
     expect(llm.calls[0]!.messages.at(-1)).toEqual({ role: 'user', content: 'como está meu supino?' });
   });
 

@@ -52,6 +52,7 @@ export function memoryTools(h: HistoryInput, metrics: () => { signals: StatusSig
     async draftMenuChange() { return { ok: false as const, error: 'sem cardápio neste teste' }; },
     async getMealHistory() { return { daysLogged: 0, avgKcal: null, avgProteinG: null, days: [], topFoods: [] }; },
     async findMeal() { return null; },
+    async findOpenWorkout() { return null; },
     async logProgress() { return { id: 'progress', updated: false }; },
     async logCheckIn() { return { missing: ['sono'] }; },
     async logMeal() { return { id: 'meal', duplicate: false }; },
