@@ -140,6 +140,16 @@ export class WorkoutsService {
     return workout;
   }
 
+  /** Só apaga treino em andamento: o histórico concluído nunca sai por aqui. As séries saem em cascata. */
+  async cancel(user: AuthUser, id: string): Promise<void> {
+    const deleted = await this.db.delete(workouts)
+      .where(and(owned(workouts, user), eq(workouts.id, id), eq(workouts.status, 'in_progress')))
+      .returning({ id: workouts.id });
+    if (deleted.length > 0) return;
+    if (await findWorkoutRow(this.db, user, id)) throw new ConflictException('Este treino já foi concluído e não pode ser cancelado.');
+    throw workoutNotFound();
+  }
+
   private async inProgress(user: AuthUser) {
     const [row] = await workoutRows(this.db, user, { status: 'in_progress', limit: 1 });
     return row ?? null;

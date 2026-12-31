@@ -36,6 +36,7 @@ export interface LinesFitApi {
   getWorkout(id: string): Promise<Workout>;
   logSet(workoutId: string, body: LogSetRequest): Promise<WorkoutSet>;
   deleteSet(workoutId: string, setId: string): Promise<void>;
+  cancelWorkout(workoutId: string): Promise<void>;
   completeWorkout(workoutId: string, body: CompleteWorkoutRequest): Promise<Workout>;
   addProgress(body: ProgressEntryRequest): Promise<ProgressEntry>;
   listProgress(): Promise<ProgressEntry[]>;

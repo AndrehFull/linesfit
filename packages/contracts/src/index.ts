@@ -940,6 +940,8 @@ export const API_ROUTES = {
   logSet: 'POST /v1/workouts/:id/sets',
   deleteSet: 'DELETE /v1/workouts/:id/sets/:setId',
   completeWorkout: 'POST /v1/workouts/:id/complete',
+  /** só treino em andamento; apaga também as séries */
+  cancelWorkout: 'DELETE /v1/workouts/:id',
   addProgress: 'POST /v1/progress',
   listProgress: 'GET /v1/progress',
   createActivity: 'POST /v1/activities',

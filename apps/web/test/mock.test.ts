@@ -198,6 +198,9 @@ describe('mock api: comportamentos alinhados à API real', () => {
     expect((await api.startWorkout({ dayKey: key })).id).toBe(w1.id);
     const other = key === 'A' ? 'B' : 'A';
     await expect(api.startWorkout({ dayKey: other })).rejects.toMatchObject({ status: 409 });
+    await api.cancelWorkout(w1.id);
+    expect((await api.today()).nextWorkout!.inProgressWorkoutId).toBeNull();
+    expect((await api.startWorkout({ dayKey: other })).id).not.toBe(w1.id);
   });
 });
 

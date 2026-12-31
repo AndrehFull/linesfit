@@ -124,6 +124,7 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     getWorkout: (id) => call('getWorkout', workoutSchema, { params: { id } }),
     logSet: (id, b) => call('logSet', workoutSetSchema, { params: { id }, body: logSetRequestSchema.parse(b) }),
     deleteSet: (id, setId) => callVoid('deleteSet', { params: { id, setId } }),
+    cancelWorkout: (id) => callVoid('cancelWorkout', { params: { id } }),
     completeWorkout: (id, b) => call('completeWorkout', workoutSchema, { params: { id }, body: completeWorkoutRequestSchema.parse(b) }),
     addProgress: (b) => call('addProgress', progressEntrySchema, { body: progressEntryRequestSchema.parse(b) }),
     listProgress: () => call('listProgress', progressEntrySchema.array()),

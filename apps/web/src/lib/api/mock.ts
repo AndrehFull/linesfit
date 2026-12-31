@@ -935,6 +935,12 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       w.sets = w.sets.filter((x) => x.id !== setId);
     }, true),
 
+    cancelWorkout: (id) => run(() => {
+      const s = authed();
+      if (findWorkout(s, id).status === 'completed') fail(409, 'Conflict', 'Este treino já foi concluído e não pode ser cancelado.');
+      s.workouts = s.workouts.filter((w) => w.id !== id);
+    }, true),
+
     completeWorkout: (id, body) => run(() => {
       const s = authed();
       const w = findWorkout(s, id);

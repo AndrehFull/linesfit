@@ -59,6 +59,13 @@ export class WorkoutsController {
     return this.workouts.deleteSet(user, id, setId);
   }
 
+  /** Cancela um treino em andamento (apaga com as séries). Concluído → 409. */
+  @Delete(':id')
+  @HttpCode(204)
+  cancel(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<void> {
+    return this.workouts.cancel(user, id);
+  }
+
   @Post(':id/complete')
   @HttpCode(200)
   complete(

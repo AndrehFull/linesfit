@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CoachMessage, LogSetRequest, PlanExercise, Workout } from '@linesfit/contracts';
 import { getApi } from '@/lib/api';
-import { invalidate, mutateCache, revalidateSoon, useApi } from '@/lib/api/hooks';
+import { invalidate, mutateCache, revalidateSoon, useApi, useMutation } from '@/lib/api/hooks';
 import { friendlyError } from '@/lib/api/errors';
 import { formatKg, formatNumber, formatRepRange, formatRest, formatClock, localIsoDate } from '@/lib/format';
 import { Markdown } from '@/lib/markdown';
@@ -52,6 +52,11 @@ function WorkoutRunner({ workout: w, cacheKey, catalog }: { workout: Workout; ca
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null);
   const [orderOpen, setOrderOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const cancel = useMutation((api) => api.cancelWorkout(w.id), {
+    invalidate: ['today', 'workouts'],
+    onSuccess: () => { toast.show('Treino cancelado', 'info'); router.replace('/'); },
+  });
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -197,6 +202,7 @@ function WorkoutRunner({ workout: w, cacheKey, catalog }: { workout: Workout; ca
           <Button variant="secondary" icon="skip" onClick={skip} className="grow">Pular por agora</Button>
           <Button variant={totalDone >= totalPlanned ? 'primary' : 'secondary'} icon="check" onClick={() => setFinishOpen(true)} className="grow" disabled={totalDone === 0}>Concluir treino</Button>
         </div>
+        <Button variant="ghost" block icon="trash" onClick={() => setCancelOpen(true)}>Cancelar treino</Button>
       </div>
 
       <Sheet open={orderOpen} onClose={() => setOrderOpen(false)} title="Ordem dos exercícios">
@@ -217,6 +223,12 @@ function WorkoutRunner({ workout: w, cacheKey, catalog }: { workout: Workout; ca
             );
           })}
         </ol>
+      </Sheet>
+
+      <Sheet open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancelar este treino?"
+        footer={<div className="row"><Button variant="secondary" className="grow" onClick={() => setCancelOpen(false)}>Continuar treinando</Button><Button variant="danger" className="grow" icon="trash" loading={cancel.pending} onClick={() => void cancel.run().catch(() => undefined)}>Cancelar treino</Button></div>}>
+        <p className="muted">{totalDone > 0 ? `${totalDone === 1 ? 'A série registrada será apagada' : `As ${totalDone} séries registradas serão apagadas`}. Para guardar o que já fez, use “Concluir treino”.` : 'Nada foi registrado ainda. Você pode começar de novo quando quiser.'}</p>
+        {cancel.error ? <p className="field__error" role="alert">{friendlyError(cancel.error)}</p> : null}
       </Sheet>
 
       <FinishSheet open={finishOpen} onClose={() => setFinishOpen(false)} workout={w} cacheKey={cacheKey} missing={totalPlanned - totalDone} />
