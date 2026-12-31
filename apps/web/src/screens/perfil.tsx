@@ -13,6 +13,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Button, ButtonLink, Card, CardHead, ErrorState, PageHead, Skeleton } from '@/components/ui/primitives';
 import { ChipGroup, DecimalField, Field, TextField } from '@/components/ui/inputs';
 import { Sheet } from '@/components/ui/Sheet';
+import { AiCreditsCard } from '@/components/system/AiCredits';
 import { UpdateCard } from '@/components/system/UpdateCard';
 import { Icon } from '@/components/ui/Icon';
 
@@ -162,6 +163,7 @@ export function PerfilScreen() {
             <Button variant="danger" icon="trash" block onClick={() => setDeleteOpen(true)}>Excluir conta</Button>
           </div>
         </Card>
+        <AiCreditsCard />
         <UpdateCard />
         {USE_MOCKS ? (
           <p className="tiny faint center">Modo demo: dados ficam só neste navegador. Para recomeçar, saia e entre de novo com outro e-mail.</p>

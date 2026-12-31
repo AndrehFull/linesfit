@@ -1066,6 +1066,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       return { targets: s.targets, days, notes: [] };
     }),
 
+    aiStatus: () => run(() => { authed(); return { provider: null, state: 'off' as const, credits: null, usd: null }; }),
     updateStatus: () => run(() => { authed(); return { current: 'demo', latest: null, available: false, canUpdate: false, notes: '', phase: 'idle' as const }; }),
     applyUpdate: () => run(() => { authed(); return fail(409, 'Conflict', 'O app já está na versão mais nova.'); }),
 

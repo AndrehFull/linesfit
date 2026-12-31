@@ -779,6 +779,8 @@ export const sendCoachMessageResponseSchema = z.object({
   messages: z.array(coachMessageSchema),
   proposals: z.array(coachProposalSchema),
   mode: z.enum(['llm', 'offline']),
+  /** por que a IA configurada não respondeu; null quando respondeu ou não há chave */
+  aiIssue: z.enum(['no_credits', 'unavailable']).nullish(),
 });
 export type SendCoachMessageResponse = z.infer<typeof sendCoachMessageResponseSchema>;
 
@@ -861,6 +863,15 @@ export type ExportBundle = z.infer<typeof exportSchema>;
 export const updatePhaseSchema = z.enum(['idle', 'requested', 'pulling', 'restarting', 'done', 'failed', 'rolled_back']);
 export type UpdatePhase = z.infer<typeof updatePhaseSchema>;
 
+/** Situação da IA do servidor. O saldo só aparece para o dono da instalação. */
+export const aiStatusSchema = z.object({
+  provider: z.enum(['kie', 'openrouter']).nullable(),
+  state: z.enum(['off', 'ok', 'low', 'empty', 'unknown']),
+  credits: z.number().nullable(),
+  usd: z.number().nullable(),
+});
+export type AiStatus = z.infer<typeof aiStatusSchema>;
+
 export const updateStatusSchema = z.object({
   current: z.string(),
   latest: z.string().nullable(),
@@ -925,6 +936,7 @@ export const API_ROUTES = {
   notes: 'GET /v1/coach/notes',
   deleteNote: 'DELETE /v1/coach/notes/:id',
   weeklyReview: 'POST /v1/coach/weekly-review',
+  aiStatus: 'GET /v1/system/ai',
   updateStatus: 'GET /v1/system/update',
   applyUpdate: 'POST /v1/system/update',
   export: 'GET /v1/account/export',

@@ -1,4 +1,4 @@
-import { timelineDaySchema, bodyScanSchema, createBodyScanRequestSchema } from '@linesfit/contracts';
+import { aiStatusSchema, timelineDaySchema, bodyScanSchema, createBodyScanRequestSchema } from '@linesfit/contracts';
 import {
   API_ROUTES, analyzeMealRequestSchema, apiErrorSchema, bodyInsightsSchema, checkInRequestSchema, checkInSchema,
   coachMessageSchema, coachNoteSchema, coachProposalSchema, completeWorkoutRequestSchema, consentRequestSchema, consentSchema, consentStateSchema,
@@ -137,6 +137,7 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     describeMeal: (b) => call('describeMeal', mealAnalysisSchema, { body: describeMealRequestSchema.parse(b) }),
     nutritionMenu: () => call('nutritionMenu', nutritionMenuSchema),
     nutritionWeek: () => call('nutritionWeek', nutritionWeekSchema),
+    aiStatus: (refresh) => call('aiStatus', aiStatusSchema, { query: { refresh: refresh ? '1' : undefined } }),
     updateStatus: (refresh) => call('updateStatus', updateStatusSchema, { query: { refresh: refresh ? '1' : undefined } }),
     applyUpdate: () => call('applyUpdate', updateStatusSchema, { body: {} }),
     createActivity: (b) => call('createActivity', activitySchema, { body: createActivityRequestSchema.parse(b) }),

@@ -65,7 +65,7 @@ export class UpdateService {
   }
 
   /** dono = primeira conta criada nesta instalação */
-  private async isOwner(user: AuthUser): Promise<boolean> {
+  async isOwner(user: AuthUser): Promise<boolean> {
     const [first] = await this.db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt), asc(users.id)).limit(1);
     return first?.id === user.userId;
   }

@@ -44,7 +44,14 @@ export interface CoachRunExtras {
   now?: Date;
 }
 
+/** sem crédito é diferente de falha passageira: só o usuário resolve */
+export function aiIssueOf(error: string | undefined): 'no_credits' | 'unavailable' | null {
+  if (!error) return null;
+  return /HTTP 402\b|código 402\b|credits? insufficient|insufficient (?:credits?|balance)/i.test(error) ? 'no_credits' : 'unavailable';
+}
+
 export interface CoachRunOutcome {
+  aiIssue?: 'no_credits' | 'unavailable' | null;
   messages: CoachMessage[];
   proposals: CoachProposal[];
   mode: 'llm' | 'offline';
@@ -159,7 +166,7 @@ export class CoachService {
       ? (await this.db.select().from(coachProposals).where(and(owned(coachProposals, user), inArray(coachProposals.id, result.proposalIds)))
         .orderBy(asc(coachProposals.createdAt))).map(toCoachProposal)
       : [];
-    return { messages: saved, proposals, mode: result.mode };
+    return { messages: saved, proposals, mode: result.mode, aiIssue: aiIssueOf(result.error) };
   }
 
   private async buildContext(

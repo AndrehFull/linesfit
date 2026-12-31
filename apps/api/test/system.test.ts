@@ -4,8 +4,10 @@ import path from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { nutritionWeekSchema, updateStatusSchema } from '@linesfit/contracts';
+import { aiStatusSchema, nutritionWeekSchema, updateStatusSchema } from '@linesfit/contracts';
 import { AppConfig } from '../src/config/app-config.js';
+import { aiIssueOf } from '../src/coach/coach.service.js';
+import { LlmRegistry } from '../src/ai/llm.registry.js';
 import { BackupService } from '../src/system/backup.service.js';
 import { isNewer } from '../src/system/update.service.js';
 import { PASSWORD, registerUser, resetDatabase, sampleInterview, startApp, uniqueEmail, type Agent } from './helpers.js';
@@ -93,4 +95,40 @@ it('plano alimentar traz 7 dias', async () => {
   expect(week.days).toHaveLength(7);
   expect(new Set(week.days.map((d) => d.date)).size).toBe(7);
   expect(week.days.every((d) => d.slots.every((s) => s.options.length > 0))).toBe(true);
+});
+
+describe('crédito da IA', () => {
+  const get = async (a: Agent, refresh = true) => aiStatusSchema.parse((await a.get(`/v1/system/ai${refresh ? '?refresh=1' : ''}`)).body);
+  const balance = (data: unknown, status = 200) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: status, data }), { status }));
+  const later = (ms: number) => { const t = Date.now() + ms; vi.spyOn(Date, 'now').mockImplementation(() => t); };
+
+  it('sem chave: desligada; com chave: saldo só para o dono', async () => {
+    const before = app.get(AppConfig).ai;
+    expect(await get(owner)).toMatchObject({ state: 'off', credits: null });
+    set({ ai: { ...before, provider: 'kie', apiKey: 'segredo-teste' } });
+    const f = balance(858);
+    expect(await get(owner)).toEqual({ provider: 'kie', state: 'ok', credits: 858, usd: 4.29 });
+    expect(await get(other)).toMatchObject({ state: 'ok', credits: null, usd: null });
+    await get(owner, false);
+    expect(f).toHaveBeenCalledTimes(1); // guardado por um minuto
+    for (const [data, status, state] of [[40, 200, 'low'], [-2.11, 200, 'empty'], [null, 500, 'unknown']] as const) {
+      vi.restoreAllMocks();
+      balance(data, status);
+      later(({ low: 10, empty: 20, unknown: 30 })[state] * 60_000);
+      expect((await get(owner)).state).toBe(state);
+    }
+    set({ ai: before });
+  });
+
+  it('chat diz por que a IA não respondeu', async () => {
+    expect(aiIssueOf('LLM falhou: kie.ai HTTP 402: Credits insufficient')).toBe('no_credits');
+    expect(aiIssueOf('LLM falhou: kie.ai: tempo esgotado após 60000 ms')).toBe('unavailable');
+    expect(aiIssueOf(undefined)).toBeNull();
+    await owner.put('/v1/profile').send(sampleInterview);
+    app.get(LlmRegistry).override({ coach: { provider: 'kie', model: 'x', chat: async () => { throw new Error('kie.ai HTTP 402: Credits insufficient'); } } });
+    const res = await owner.post('/v1/coach/messages').send({ text: 'oi' });
+    expect(res.body).toMatchObject({ mode: 'offline', aiIssue: 'no_credits' });
+    app.get(LlmRegistry).override({ coach: null });
+    expect((await owner.post('/v1/coach/messages').send({ text: 'oi' })).body.aiIssue).toBeNull();
+  });
 });

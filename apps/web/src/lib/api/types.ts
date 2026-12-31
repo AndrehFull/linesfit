@@ -1,4 +1,4 @@
-import type { CoachImage, TimelineDay, BodyScan, CreateBodyScanRequest } from '@linesfit/contracts';
+import type { AiStatus, CoachImage, TimelineDay, BodyScan, CreateBodyScanRequest } from '@linesfit/contracts';
 import type {
   BodyInsights, CheckIn, CheckInRequest, CoachMessage, CoachNote, CoachProposal, CompleteWorkoutRequest,
   Consent, ConsentRequest, ConsentState, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
@@ -49,6 +49,7 @@ export interface LinesFitApi {
   describeMeal(body: DescribeMealRequest): Promise<MealAnalysis>;
   nutritionMenu(): Promise<NutritionMenu>;
   nutritionWeek(): Promise<NutritionWeek>;
+  aiStatus(refresh?: boolean): Promise<AiStatus>;
   updateStatus(refresh?: boolean): Promise<UpdateStatus>;
   applyUpdate(): Promise<UpdateStatus>;
   createActivity(body: CreateActivityRequest): Promise<Activity>;

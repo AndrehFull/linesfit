@@ -13,6 +13,7 @@ import { useExerciseNames, useProposalActions } from '@/lib/domain-hooks';
 import { useToast } from '@/components/ui/Toast';
 import { Button, EmptyState, ErrorState, PageHead, Segmented, Skeleton, cx } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/Sheet';
+import { AiNotice, type AiIssue } from '@/components/system/AiCredits';
 import { ProposalCard } from '@/components/coach/ProposalCard';
 import { Icon } from '@/components/ui/Icon';
 
@@ -76,6 +77,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [issue, setIssue] = useState<AiIssue | undefined>(undefined);
   const [needsConsent, setNeedsConsent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [list.length, sending]);
+  }, [list.length, sending, issue]);
 
   const addPhotos = async (files: File[]) => {
     try {
@@ -123,6 +125,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
       }
       const r = await getApi().sendCoach(t, sent.map((p) => ({ imageBase64: p.base64, mimeType: p.mimeType })));
       onMode(r.mode);
+      setIssue(r.aiIssue ?? (r.mode === 'llm' ? null : undefined));
       mutateCache<CoachMessage[]>('coach:messages', (prev) => {
         const ids = new Set((prev ?? []).map((m) => m.id));
         return [...(prev ?? []), ...r.messages.filter((m) => !ids.has(m.id))];
@@ -179,6 +182,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
             <div className="bubble bubble--coach bubble--typing" aria-label="Coach digitando"><span /><span /><span /></div>
           </>
         ) : null}
+        <AiNotice issue={issue} />
         <div ref={endRef} />
       </div>
 
