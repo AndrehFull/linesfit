@@ -37,6 +37,16 @@ export function localHour(timezone: string, at: Date = new Date()): number {
   return Number(h) % 24;
 }
 
+/** Instante UTC de uma hora local ("2026-12-31", "08:00") no fuso IANA. */
+export function localInstant(timezone: string, date: string, time: string): Date {
+  const wanted = Date.parse(`${date}T${time}:00Z`);
+  const shown = (at: number) => Date.parse(`${new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }).format(at).replace(' ', 'T')}Z`);
+  // duas passadas: a segunda acerta dias de mudança de horário
+  let at = wanted;
+  for (let i = 0; i < 2; i++) at += wanted - shown(at);
+  return new Date(at);
+}
+
 /** Dia da semana local (0 = domingo … 6 = sábado). */
 export function localWeekday(timezone: string, at: Date = new Date()): number {
   const wd = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short' }).format(at);

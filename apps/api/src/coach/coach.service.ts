@@ -1,7 +1,7 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   interviewSchema, proposalPayloadSchema,
-  type Alert, type CheckIn, type CoachMessage, type CoachNote, type CoachProposal, type CoachTrigger, type DecideProposalResponse,
+  type Alert, type CheckIn, type CoachImage, type CoachMessage, type CoachNote, type CoachProposal, type CoachTrigger, type DecideProposalResponse,
   type Meal, type NutritionTargets, type ProposalPayload, type TrainingPlan, type Workout,
 } from '@linesfit/contracts';
 import {
@@ -13,6 +13,7 @@ import {
 } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { LlmRegistry } from '../ai/llm.registry.js';
+import { validateImageBase64 } from '../common/image.js';
 import { daysAgo, localDate } from '../common/time.js';
 import { isUniqueViolation } from '../common/errors.js';
 import { safeErrorText } from '../common/safe-error.js';
@@ -20,6 +21,7 @@ import type { AuthUser } from '../common/types.js';
 import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
+import { requireAiConsent } from '../domain/consent.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import { findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
@@ -28,12 +30,14 @@ import { cardioFor } from '../activities/cardio.js';
 import { HistoryService } from '../history/history.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { ProfileService } from '../profile/profile.service.js';
-import { CoachToolsFactory } from './coach-tools.factory.js';
+import { compactMeal, CoachToolsFactory } from './coach-tools.factory.js';
 
 export type ProposalStatus = CoachProposal['status'];
 
 export interface CoachRunExtras {
   userText?: string;
+  /** fotos de comida: só para esta resposta, nunca gravadas */
+  images?: CoachImage[];
   event?: { workout?: Workout; meal?: Meal; checkIn?: CheckIn };
   /** alertas a usar no contexto (ex.: só os novos de uma varredura); padrão = detectAlerts */
   alerts?: Alert[];
@@ -85,7 +89,16 @@ export class CoachService {
    * vincula propostas e registra uso em ai_usage_log (também no modo offline).
    * Retorna null quando o usuário ainda não tem entrevista e o gatilho não é uma mensagem dele.
    */
-  run(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras = {}): Promise<CoachRunOutcome | null> {
+  async run(user: AuthUser, trigger: CoachTrigger, extras: CoachRunExtras = {}): Promise<CoachRunOutcome | null> {
+    if (extras.images?.length) {
+      await requireAiConsent(this.db, user);
+      for (const i of extras.images) {
+        const invalid = validateImageBase64(i.imageBase64, i.mimeType);
+        if (invalid) throw new BadRequestException(invalid);
+      }
+      const n = extras.images.length;
+      extras = { ...extras, userText: `[${n} ${n > 1 ? 'fotos' : 'foto'}] ${extras.userText ?? ''}`.trim() };
+    }
     // Serializa gatilhos simultâneos do mesmo usuário (ex.: check-in + refeição, duplo envio no chat):
     // cada execução vê as mensagens/propostas da anterior, evitando respostas e propostas duplicadas.
     return this.runs.run(user.userId, () => this.runUnlocked(user, trigger, extras));
@@ -121,7 +134,7 @@ export class CoachService {
       getMetrics: async () => ({ signals: context.signals, alerts: context.alerts, muscles: computeMuscleStates(history) }),
     });
     const llm = this.llm.coach();
-    const result = await runCoachAgent({ context, tools, llm });
+    const result = await runCoachAgent({ context, tools, llm, ...(extras.images ? { images: extras.images.map((i) => `data:${i.mimeType};base64,${i.imageBase64.replace(/^data:[^,]*,/, '')}`) } : {}) });
     if (result.garbledReplies) this.logger.warn(`texto corrompido descartado (${trigger}, ${result.model}): ${result.garbledReplies}x`);
     if (result.error) this.logger.warn(`coach caiu para offline (${trigger}): ${safeErrorText(result.error).slice(0, 200)}`);
 
@@ -174,10 +187,13 @@ export class CoachService {
       recentMessages: recent,
       todayCheckIn: history.checkIns.find((c) => c.date === today) ?? null,
       nutritionToday: { targets: history.nutritionTargets && withActivityBonus(history.nutritionTargets, activityBonusKcal(history.activities ?? [], today)), energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
+      mealsToday: todayMeals.map(compactMeal),
+      mealsRecent: [1, 2, 3].map((n) => localDate(user.timezone, daysAgo(n, history.now))).map((date) => ({ date, meals: history.meals.filter((m) => localDate(user.timezone, new Date(m.eatenAt)) === date).map(compactMeal) })).filter((d) => d.meals.length),
       activities: (history.activities ?? []).slice(0, 12),
       cardioToday: cardioFor(history),
       bodyScan: scans.find((s) => s.status === 'complete') ?? null,
     };
+    if (extras.images) context.photoCount = extras.images.length;
     if (extras.userText) context.userText = extras.userText;
     if (extras.event) context.event = extras.event;
     return context;

@@ -4,7 +4,7 @@
  */
 import type {
   Activity, BodyScan, CardioSuggestion, Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
-  MealAnalysis, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
+  MealAnalysis, MealItemInput, MealType, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
   ProposalPayload, SafetySeverity, StatusSignal, TrainingPlan, TrainingPlanContent, Workout,
 } from '@linesfit/contracts';
 
@@ -113,6 +113,8 @@ export interface KieConfig {
 
 /* ---------------------------- Coach -------------------------------- */
 
+export interface LoggedMeal { id: string; mealType: MealType; kcal: number; proteinG: number; items: string[] }
+
 export interface CoachContext {
   trigger: CoachTrigger;
   now: Date;
@@ -129,6 +131,12 @@ export interface CoachContext {
   recentMessages: Array<{ role: 'user' | 'coach'; content: string; createdAt: string }>;
   todayCheckIn: CheckIn | null;
   nutritionToday: { targets: NutritionTargets | null; energyKcal: number; proteinGrams: number };
+  /** refeições já registradas hoje, para não repetir e para poder corrigir */
+  mealsToday?: LoggedMeal[];
+  /** refeições dos 3 dias anteriores */
+  mealsRecent?: Array<{ date: string; meals: LoggedMeal[] }>;
+  /** fotos enviadas junto com userText (os bytes vão em RunCoachOptions.images) */
+  photoCount?: number;
   /** cardio e outras atividades recentes */
   activities?: Activity[];
   cardioToday?: CardioSuggestion | null;
@@ -179,7 +187,8 @@ export interface CoachToolHandlers {
   getRecentWorkouts(args: { limit: number }): Promise<Workout[]>;
   getExerciseHistory(args: { exerciseId: string; limit: number }): Promise<Array<{ date: string; topSet: string; e1rm: number | null }>>;
   getProgress(args: { days: number }): Promise<ProgressEntry[]>;
-  getNutritionDay(args: { date: string }): Promise<{ energyKcal: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number; targets: NutritionTargets | null; suggestedMenu?: Array<{ meal: string; options: string[] }> }>;
+  getNutritionDay(args: { date: string }): Promise<{ energyKcal: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number; targets: NutritionTargets | null; suggestedMenu?: Array<{ meal: string; options: string[] }>; meals?: LoggedMeal[] }>;
+  logMeal(args: { mealType: MealType; date: string; time?: string | undefined; items: MealItemInput[]; source: 'manual' | 'photo'; replacesMealId?: string | undefined }): Promise<{ id: string; duplicate: boolean }>;
   getCheckIns(args: { days: number }): Promise<CheckIn[]>;
   getPeriodSummary(args: { months: number; endMonthsAgo: number; bucket: 'week' | 'month' }): Promise<PeriodSummary[]>;
   searchHistory(args: { query: string; limit: number }): Promise<HistoryHit[]>;
@@ -213,6 +222,8 @@ export interface RunCoachOptions {
   tools: CoachToolHandlers;
   llm: LlmClient | null; // null → modo offline
   maxSteps?: number; // padrão 6
+  /** fotos de comida (data URL) enviadas com a mensagem */
+  images?: string[];
 }
 
 /* -------------------- Assinaturas exportadas por index.ts -------------------- */

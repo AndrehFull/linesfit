@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { coachNoteSchema, createActivityRequestSchema, isoDate, muscleGroupSchema, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
+import { coachNoteSchema, createActivityRequestSchema, isoDate, mealTypeSchema, muscleGroupSchema, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
 import type { ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft } from '../types.js';
 import { EXERCISES, findExercise, isAvoided, isEquipmentCompatible, searchExercises } from '../catalog.js';
+import { mapItem } from '../meal-analysis.js';
 import { formatPerformance } from '../progression.js';
 import { worksAtHome } from '../home-workout.js';
 import { dayNumber, localDate } from '../util.js';
@@ -36,6 +37,18 @@ export const toolArgSchemas = {
     evidence: z.array(z.string().max(300)).min(1).max(8),
     payload: proposalPayloadSchema,
   }),
+  log_meal: z.object({
+    mealType: mealTypeSchema,
+    date: isoDate.optional().describe('dia em que comeu; padrão: hoje'),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe('HH:MM, só se ele disse a hora'),
+    items: z.array(z.object({
+      name: z.string().trim().min(2).max(80), grams: z.number().positive().max(3000).describe('peso pronto para comer; estime pela medida caseira'),
+      portionDescription: z.string().max(120).default('').describe('ex.: 2 unidades, 4 colheres de sopa'),
+      energyKcal: z.number().min(0).max(5000), proteinGrams: z.number().min(0).max(500), carbohydrateGrams: z.number().min(0).max(800), fatGrams: z.number().min(0).max(400),
+      quantityStated: z.boolean().describe('true se ele disse a quantidade; false se você estimou'),
+    })).min(1).max(20),
+    replacesMealId: z.string().uuid().optional().describe('id da refeição registrada que esta corrige; mande a refeição inteira já corrigida'),
+  }),
   flag_safety: z.object({
     rule: z.string().min(1).max(80),
     severity: safetySeveritySchema,
@@ -58,6 +71,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   get_metrics: 'Sinais de status, alertas e estado de cada grupo muscular calculados pelo engine.',
   save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros. Se o fato muda algo que já está em memory, informe replaces.',
   create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none, log_activity, add_exercise e today_workout → other). Para incluir um exercício num dia do plano, use add_exercise; para pôr no lugar de outro, swap_exercise. Para registrar corrida, esteira ou outra atividade que ele contou, use log_activity. exerciseIds devem existir no catálogo e no plano.',
+  log_meal: 'Registra na hora uma refeição que o usuário contou que comeu (1 chamada por refeição). O app recalcula os valores pela tabela de alimentos.',
   flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
 };
 
@@ -202,7 +216,7 @@ const MAX_RESULT_CHARS = 6000;
  * Limites de escrita por execução do agente. Mesmo com prompt injection (texto do usuário, notas de memória),
  * uma execução não consegue inundar a memória, as propostas ou os sinais de segurança.
  */
-export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2 } as const;
+export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2, log_meal: 6 } as const;
 function serialize(value: unknown): string {
   const s = JSON.stringify(value);
   return s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}…(truncado)` : s;
@@ -326,6 +340,23 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
       state.proposalKeys.add(key);
       state.proposalIds.push(id);
       return { ok: true, id };
+    }
+    case 'log_meal': {
+      const a = args as z.infer<typeof toolArgSchemas.log_meal>;
+      const today = localDate(context.now, tz);
+      const date = a.date ?? today;
+      const age = dayNumber(today) - dayNumber(date);
+      if (age < 0 || age > 30) return { ok: false, error: `date ${date} precisa estar entre hoje e 30 dias atrás` };
+      const items = a.items.map(({ quantityStated, ...i }) => mapItem({ ...i, confidence: quantityStated ? 'high' : 'low' }));
+      const { id, duplicate } = await tools.logMeal({ mealType: a.mealType, date, time: a.time, items, source: context.photoCount ? 'photo' : 'manual', replacesMealId: a.replacesMealId });
+      if (duplicate) return { ok: false, error: `essa refeição já está registrada (id ${id}); não registre de novo` };
+      const day = await tools.getNutritionDay({ date });
+      const sum = (k: 'energyKcal' | 'proteinGrams'): number => Math.round(items.reduce((s, i) => s + i[k], 0));
+      return {
+        ok: true, id, date, items: items.map((i) => ({ name: i.name, grams: i.grams, kcal: Math.round(i.energyKcal), proteinG: Math.round(i.proteinGrams) })),
+        mealKcal: sum('energyKcal'), mealProteinG: sum('proteinGrams'),
+        day: { kcal: Math.round(day.energyKcal), proteinG: Math.round(day.proteinGrams), targetKcal: day.targets?.energyKcal ?? null, targetProteinG: day.targets?.proteinGrams ?? null },
+      };
     }
     case 'flag_safety': {
       const a = args as z.infer<typeof toolArgSchemas.flag_safety>;

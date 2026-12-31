@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { CoachMessage, CoachNote, CoachProposal } from '@linesfit/contracts';
+import { PHOTO_TAG, type CoachMessage, type CoachNote, type CoachProposal } from '@linesfit/contracts';
 import { getApi } from '@/lib/api';
 import { invalidate, mutateCache, useApi, useMutation } from '@/lib/api/hooks';
-import { friendlyError } from '@/lib/api/errors';
+import { friendlyError, isApiError } from '@/lib/api/errors';
+import { fileToJpegBase64 } from '@/lib/image';
 import { formatRelative, formatShortDate, formatTime } from '@/lib/format';
 import { NOTE_CATEGORY_LABEL } from '@/lib/labels';
 import { Markdown } from '@/lib/markdown';
@@ -63,6 +64,9 @@ function WeeklyReviewButton({ onMode }: { onMode: (m: 'llm' | 'offline') => void
   );
 }
 
+type Photo = Awaited<ReturnType<typeof fileToJpegBase64>>;
+const MAX_PHOTOS = 3;
+
 function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
   const msgs = useApi('coach:messages', (api) => api.coachMessages({ limit: 50 }));
   const props = useApi('coach:proposals', (api) => api.proposals());
@@ -71,6 +75,9 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [sending, setSending] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [needsConsent, setNeedsConsent] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const markedRef = useRef(false);
 
@@ -91,23 +98,42 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [list.length, sending]);
 
-  const send = async (raw: string) => {
-    const t = raw.trim();
-    if (!t || sending) return;
-    setSending(t);
-    setText('');
+  const addPhotos = async (files: File[]) => {
     try {
-      const r = await getApi().sendCoach(t);
+      const added = await Promise.all(files.slice(0, MAX_PHOTOS - photos.length).map((f) => fileToJpegBase64(f)));
+      setPhotos((prev) => [...prev, ...added].slice(0, MAX_PHOTOS));
+      if (files.length > MAX_PHOTOS - photos.length) toast.show(`Até ${MAX_PHOTOS} fotos por mensagem`, 'info');
+    } catch (e) {
+      toast.show(friendlyError(e), 'error');
+    }
+  };
+
+  const send = async (raw: string, grant = false) => {
+    const t = raw.trim();
+    if ((!t && !photos.length) || sending) return;
+    const sent = photos;
+    setSending(sent.length ? `[${sent.length} ${sent.length > 1 ? 'fotos' : 'foto'}] ${t}`.trim() : t);
+    setText('');
+    setPhotos([]);
+    setNeedsConsent(false);
+    try {
+      if (grant) {
+        await getApi().consent({ purpose: 'ai_analysis', decision: 'granted', documentVersion: '1.0' });
+        void invalidate('consents');
+      }
+      const r = await getApi().sendCoach(t, sent.map((p) => ({ imageBase64: p.base64, mimeType: p.mimeType })));
       onMode(r.mode);
       mutateCache<CoachMessage[]>('coach:messages', (prev) => {
         const ids = new Set((prev ?? []).map((m) => m.id));
         return [...(prev ?? []), ...r.messages.filter((m) => !ids.has(m.id))];
       });
       if (r.proposals.length) mutateCache<CoachProposal[]>('coach:proposals', (prev) => [...r.proposals, ...(prev ?? [])]);
-      void invalidate('coach:notes', 'today');
+      void invalidate('coach:notes', 'today', 'nutrition', 'status');
     } catch (e) {
       setText(t);
-      toast.show(friendlyError(e), 'error');
+      setPhotos(sent);
+      if (sent.length && isApiError(e) && e.status === 403) setNeedsConsent(true);
+      else toast.show(friendlyError(e), 'error');
     } finally {
       setSending(null);
     }
@@ -131,7 +157,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
         {msgs.error && !msgs.data ? <ErrorState error={msgs.error} onRetry={() => void msgs.reload()} /> : !msgs.data ? (
           <div className="stack"><Skeleton height={80} width="80%" /><Skeleton height={48} width="60%" className="skel--right" /><Skeleton height={120} width="85%" /></div>
         ) : !list.length && !sending ? (
-          <EmptyState icon="coach" title="Comece a conversa">Conte como foi o treino, relate dores ou sono ruim, ou peça para trocar um exercício.</EmptyState>
+          <EmptyState icon="coach" title="Comece a conversa">Conte o que comeu e eu registro, diga como foi o treino, relate dores ou sono ruim, ou peça para trocar um exercício.</EmptyState>
         ) : null}
         {list.map((m, i) => {
           const prev = list[i - 1];
@@ -149,7 +175,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
         })}
         {sending ? (
           <>
-            <div className="bubble bubble--user"><p>{sending}</p></div>
+            <div className="bubble bubble--user"><UserText content={sending} /></div>
             <div className="bubble bubble--coach bubble--typing" aria-label="Coach digitando"><span /><span /><span /></div>
           </>
         ) : null}
@@ -162,13 +188,46 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
             <button key={s} type="button" className="chip chip--sm" onClick={() => void send(s)} disabled={!!sending}>{s}</button>
           ))}
         </div>
+        {needsConsent ? (
+          <div className="notice notice--amber" role="alert">
+            <Icon name="shield" size={18} />
+            <div className="stack-sm">
+              <span>Posso enviar a foto para <strong>análise por IA</strong>? Ela é analisada e descartada.</span>
+              <Button variant="primary" size="sm" onClick={() => void send(text, true)}>Permitir e enviar</Button>
+            </div>
+          </div>
+        ) : null}
+        {photos.length ? (
+          <ul className="composer__photos" aria-label="Fotos para enviar">
+            {photos.map((p, i) => (
+              <li key={p.previewUrl}>
+                <img src={p.previewUrl} alt={`Foto ${i + 1}`} />
+                <button type="button" aria-label={`Remover foto ${i + 1}`} onClick={() => setPhotos((prev) => prev.filter((x) => x !== p))}><Icon name="close" size={14} /></button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <form className="composer__box" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+          <input ref={fileRef} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-label="Fotos da refeição"
+            onChange={(e) => { void addPhotos([...(e.target.files ?? [])]); e.target.value = ''; }} />
+          <button type="button" className="btn btn--ghost btn--icon" aria-label="Enviar foto da refeição" disabled={!!sending || photos.length >= MAX_PHOTOS} onClick={() => fileRef.current?.click()}><Icon name="camera" /></button>
           <label htmlFor="coach-input" className="sr-only">Mensagem para o coach</label>
-          <textarea id="coach-input" rows={1} className="composer__input" placeholder="Escreva para o coach…" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} />
-          <button type="submit" className="btn btn--primary btn--icon" disabled={!text.trim() || !!sending} aria-label="Enviar mensagem"><Icon name="send" /></button>
+          <textarea id="coach-input" rows={1} className="composer__input" placeholder="O que você comeu?" value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} />
+          <button type="submit" className="btn btn--primary btn--icon" disabled={(!text.trim() && !photos.length) || !!sending} aria-label="Enviar mensagem"><Icon name="send" /></button>
         </form>
       </div>
     </div>
+  );
+}
+
+function UserText({ content }: { content: string }) {
+  const n = Number(PHOTO_TAG.exec(content)?.[1] ?? 0);
+  const text = content.replace(PHOTO_TAG, '');
+  return (
+    <>
+      {n ? <p className="row"><Icon name="camera" size={18} /> {n > 1 ? `${n} fotos` : 'Foto'}</p> : null}
+      {text ? <p>{text}</p> : null}
+    </>
   );
 }
 
@@ -183,7 +242,7 @@ function Bubble({ m }: { m: CoachMessage }) {
           {m.safety === 'urgent' || m.safety === 'blocking' ? <span className="pill pill--off_track"><Icon name="alert" size={14} />Segurança</span> : m.safety === 'warning' ? <span className="pill pill--attention">Atenção</span> : null}
         </div>
       ) : null}
-      {mine ? <p>{m.content}</p> : <Markdown source={m.content} />}
+      {mine ? <UserText content={m.content} /> : <Markdown source={m.content} />}
       <span className="bubble__time mono">{formatTime(m.createdAt)}</span>
     </div>
   );

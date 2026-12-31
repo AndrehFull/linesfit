@@ -238,7 +238,7 @@ describe('validação de entrada', () => {
   });
 
   it('corpo grande fora da análise de foto → 413; análise aceita corpo grande', async () => {
-    const big = await agent.post('/v1/coach/messages').send({ text: 'a', pad: 'x'.repeat(300 * 1024) });
+    const big = await agent.post('/v1/meals/describe').send({ text: 'arroz', pad: 'x'.repeat(300 * 1024) });
     expect(big.status).toBe(413);
     await agent.post('/v1/consents').send({ purpose: 'ai_analysis', decision: 'granted' });
     const photo = await agent.post('/v1/meals/analyze').send({ imageBase64: `/9j/${'A'.repeat(1_000_000)}`, mimeType: 'image/jpeg' });

@@ -3,7 +3,7 @@ import { screenUserText } from '../safety.js';
 import { COACH_PROMPT_VERSION, COACH_SYSTEM_PROMPT, serializeContext, triggerInstruction } from './prompts.js';
 import { executeTool, maxSeverity, toolDefinitions, type ToolRunState } from './tools.js';
 import { looksGarbled } from './text-quality.js';
-import { localDate } from '../util.js';
+import { localDate, normalizeText } from '../util.js';
 import { runOffline } from './offline.js';
 
 const DEFAULT_MAX_STEPS = 6;
@@ -20,8 +20,28 @@ function addUsage(a: LlmUsage | null, b: LlmUsage): LlmUsage {
   };
 }
 
+const CLAIMS_PROPOSAL = /\b(?:deixei|criei|montei|fiz|coloquei|mandei|preparei)\b[^.!?\n]{0,80}\bpropost|\bpropus\b|\bproposta (?:criada|enviada|pronta)\b|\*\*proposta:?\*\*/;
+const CLAIMS_RECORD = /\bregistrei\b|\bcorrigi\b|\bcorrigido:/;
+
+/** O que o texto diz que fez, mas nenhuma ferramenta confirmou nesta execução. */
+export function unmetClaim(text: string, state: Pick<ToolRunState, 'proposalIds' | 'toolCalls'>): 'proposal' | 'record' | null {
+  const t = normalizeText(text);
+  if (state.proposalIds.length) return null;
+  if (CLAIMS_PROPOSAL.test(t)) return 'proposal';
+  return CLAIMS_RECORD.test(t) && !state.toolCalls.some((c) => c.name === 'log_meal' && c.ok) ? 'record' : null;
+}
+
 function newState(): ToolRunState {
   return { proposalIds: [], noteIds: [], proposalKeys: new Set(), safety: null, toolCalls: [] };
+}
+
+/** depois de registradas, as fotos não precisam voltar ao modelo a cada passo */
+function dropImages(messages: LlmMessage[]): void {
+  for (const m of messages) {
+    if (Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')) {
+      m.content = `${m.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' ')} (fotos já analisadas e registradas)`;
+    }
+  }
 }
 
 export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunResult> {
@@ -88,7 +108,9 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
   const instruction = triggerInstruction(context.trigger);
   if (context.trigger === 'user_message' && context.userText) {
     messages.push({ role: 'system', content: instruction });
-    messages.push({ role: 'user', content: context.userText });
+    messages.push({ role: 'user', content: options.images?.length
+      ? [{ type: 'text', text: context.userText }, ...options.images.map((url) => ({ type: 'image_url' as const, image_url: { url } }))]
+      : context.userText });
   } else {
     messages.push({ role: 'user', content: `[${context.trigger}] ${instruction}` });
   }
@@ -98,7 +120,8 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
   let model: string | null = llm.model;
   let provider: string | null = llm.provider;
   let finalText: string | null = null;
-  const garbled = (text: string): boolean => looksGarbled(text, JSON.stringify(messages));
+  let checked = false;
+  const garbled = (text: string): boolean => looksGarbled(text, JSON.stringify(messages, (key, value: unknown) => (key === 'image_url' ? undefined : value)));
 
   try {
     for (let step = 0; step < maxSteps; step++) {
@@ -106,7 +129,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
       if (lastStep && step > 0) {
         messages.push({ role: 'system', content: 'Limite de passos atingido: responda agora ao usuário com o que já sabe, sem chamar ferramentas.' });
       }
-      const ask = (): Promise<LlmResponse> => llm.chat(messages, { tools: defs, toolChoice: lastStep && step > 0 ? 'none' : 'auto', temperature: 0.4, maxTokens: 900 });
+      const ask = (): Promise<LlmResponse> => llm.chat(messages, { tools: defs, toolChoice: lastStep && step > 0 ? 'none' : 'auto', temperature: 0.4, maxTokens: 2000 });
       let res = await ask();
       usage = addUsage(usage, res.usage);
       if (typeof res.message.content === 'string' && garbled(res.message.content)) {
@@ -129,10 +152,22 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
             : JSON.stringify({ ok: false, error: `máximo de ${MAX_TOOL_CALLS_PER_STEP} ferramentas por passo; chamada ignorada` });
           messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
         }
+        if (state.toolCalls.some((c) => c.name === 'log_meal' && c.ok)) dropImages(messages);
         continue;
       }
       const text = typeof res.message.content === 'string' ? res.message.content.trim() : '';
       if (text) finalText = text;
+      const claim = text && context.trigger === 'user_message' ? unmetClaim(text, state) : null;
+      if (claim && !checked && step < maxSteps - 2) {
+        // dizer que fez sem ter feito é o pior erro possível aqui: confere uma vez
+        checked = true;
+        messages.push({ role: 'assistant', content: text });
+        messages.push({ role: 'user', content: `[verificação do app, não é o usuário] Sua resposta diz que ${claim === 'proposal' ? 'há uma proposta, mas create_proposal' : 'algo foi registrado, mas log_meal'} não foi concluída nesta conversa. Se é o que ele pediu, chame a ferramenta agora. Depois escreva a resposta final completa para o usuário, sem citar esta verificação. Se você falava de algo antigo, repita a resposta.` });
+        continue;
+      }
+      if (claim && !(claim === 'proposal' && context.recentProposals?.some((p) => p.status === 'pending')) && !(claim === 'record' && context.mealsToday?.length)) {
+        finalText = `${text}\n\n**Atenção:** ${claim === 'proposal' ? 'a proposta não foi criada' : 'nada foi registrado'} desta vez. Peça de novo, por favor.`;
+      }
       break;
     }
   } catch (err) {

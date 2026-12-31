@@ -30,7 +30,7 @@ export class CoachController {
   /** Mensagem do usuário → coach (triagem de segurança, LLM ou offline). 201 com SendCoachMessageResponse. */
   @Post('messages')
   async send(@CurrentUser() user: AuthUser, @Body(zodPipe(sendCoachMessageRequestSchema)) body: SendCoachMessageRequest): Promise<SendCoachMessageResponse> {
-    const outcome = await this.coach.run(user, 'user_message', { userText: body.text });
+    const outcome = await this.coach.run(user, 'user_message', { userText: body.text, ...(body.images?.length ? { images: body.images } : {}) });
     return sendCoachMessageResponseSchema.parse(outcome ?? { messages: [], proposals: [], mode: 'offline' });
   }
 

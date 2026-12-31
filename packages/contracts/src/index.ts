@@ -759,7 +759,15 @@ export const coachMessageSchema = z.object({
 });
 export type CoachMessage = z.infer<typeof coachMessageSchema>;
 
-export const sendCoachMessageRequestSchema = z.object({ text: z.string().trim().min(1).max(4000) });
+/** Fotos de comida no chat: vão para a IA e são descartadas. */
+export const coachImageSchema = z.object({ imageBase64: z.string().min(100).max(3_000_000), mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']) });
+export type CoachImage = z.infer<typeof coachImageSchema>;
+export const sendCoachMessageRequestSchema = z.object({
+  text: z.string().trim().max(4000).default(''),
+  images: z.array(coachImageSchema).max(3).optional(),
+}).refine((b) => b.text.length > 0 || !!b.images?.length, { message: 'Escreva uma mensagem ou envie uma foto.', path: ['text'] });
+/** a mensagem com foto é guardada como "[2 fotos] texto" */
+export const PHOTO_TAG = /^\[(\d) fotos?\]\s*/;
 export const markReadRequestSchema = z.object({ ids: z.array(uuidSchema).max(200).optional() });
 export type MarkReadRequest = z.infer<typeof markReadRequestSchema>;
 export const markReadResponseSchema = z.object({ updated: z.number().int() });

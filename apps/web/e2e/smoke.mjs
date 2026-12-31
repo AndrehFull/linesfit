@@ -110,7 +110,7 @@ try {
   await step('chat do coach responde pela UI', async () => {
     await page.goto(WEB + '/coach');
     const before = (await api('GET', '/coach/messages')).length;
-    await page.getByPlaceholder(/Escreva para o coach/).fill('Dormi mal essa noite');
+    await page.getByLabel('Mensagem para o coach').fill('Dormi mal essa noite');
     await page.keyboard.press('Enter');
     await page.getByText('Dormi mal essa noite').first().waitFor();
     for (let i = 0; i < 90 && (await api('GET', '/coach/messages')).length < before + 2; i++) await page.waitForTimeout(500);

@@ -1,6 +1,7 @@
 import type { ActivityKind, Alert, Exercise, LoadSuggestion, PlanDay, StatusSignal, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, NoteDraft, ProposalDraft } from '../types.js';
 import { HOME_LABEL, homeVersion } from '../home-workout.js';
+import { MEAL_NAME, parseMealMessage } from './meal-message.js';
 import { alternativesFor, findExercise, searchExercises } from '../catalog.js';
 import { atJoint, weightRateBand } from '../metrics.js';
 import { energyFloorKcal } from '../nutrition.js';
@@ -581,6 +582,7 @@ const ACTIVITY_NAME: Record<ActivityKind, string> = { run: 'corrida', treadmill:
 async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: ToolRunState, cautionRules: string[]): Promise<string> {
   const raw = ctx.userText ?? '';
   const t = normalizeText(raw);
+  if (ctx.photoCount && !state.toolCalls.some((c) => c.name === 'log_meal' && c.ok)) return 'Estou sem a IA agora e não consigo ver a foto, então **nada foi registrado**. Me conte por texto o que comeu (ex.: "no almoço comi 100 g de arroz e 2 ovos") ou tente a foto de novo mais tarde.';
   const parts: string[] = [];
   const excerpt = raw.trim().replace(/\s+/g, ' ').slice(0, 200);
   const has = (re: RegExp) => re.test(t);
@@ -727,6 +729,24 @@ async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: T
   }
   if (has(/\b(trabalho|turno|horario|rotina|acordo|madrugada)\b/) && !has(/\b(viagem|viajar)\b/)) {
     await saveNote({ category: 'routine', content: excerpt }, ctx, tools, state);
+  }
+
+  if (state.toolCalls.some((c) => c.name === 'log_meal' && c.ok)) parts.push('Refeição registrada. Confira os itens em **Dieta**.');
+  else {
+    const today = localDate(ctx.now, ctx.timezone);
+    const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: ctx.timezone, hour: 'numeric', hourCycle: 'h23' }).format(ctx.now)) % 24;
+    const meal = parseMealMessage(raw, today, hour);
+    if (meal === 'several') parts.push('Estou sem a IA agora: me conte uma refeição por mensagem que eu registro cada uma.');
+    else if (meal && (meal.unresolved.length || !meal.items.length)) {
+      parts.push(`Não registrei: sem a IA, não reconheci ${meal.unresolved.length ? `"${meal.unresolved.join('", "').slice(0, 120)}"` : 'os alimentos'}. Escreva com a quantidade (ex.: "2 ovos, 100 g de arroz") ou use a tela **Dieta**.`);
+    } else if (meal) {
+      const { duplicate } = await tools.logMeal({ mealType: meal.mealType, date: meal.date, items: meal.items, source: 'manual' });
+      state.toolCalls.push({ name: 'log_meal', ok: !duplicate });
+      const total = (k: 'energyKcal' | 'proteinGrams') => fmt(meal.items.reduce((s, i) => s + i[k], 0), 0);
+      const when = meal.date === today ? 'hoje' : `${meal.date.slice(8)}/${meal.date.slice(5, 7)}`;
+      parts.push(duplicate ? 'Essa refeição já estava registrada.'
+        : `Registrei em **${MEAL_NAME[meal.mealType]}** (${when}): ${meal.items.map((i) => `${i.name} (${i.portionDescription})`).join(', ')}. Total: **${total('energyKcal')} kcal** e **${total('proteinGrams')} g de proteína**. Se algo estiver errado, ajuste em **Dieta**.`);
+    }
   }
 
   const act = parseActivity(raw, localDate(ctx.now, ctx.timezone));

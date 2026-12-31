@@ -88,6 +88,7 @@ export interface RecordingTools extends CoachToolHandlers {
   notes: NoteDraft[];
   flags: Array<{ rule: string; severity: string; context: string }>;
   calls: string[];
+  meals: Array<Parameters<CoachToolHandlers['logMeal']>[0]>;
 }
 
 export function recordingTools(overrides: Partial<CoachToolHandlers> = {}): RecordingTools {
@@ -95,6 +96,7 @@ export function recordingTools(overrides: Partial<CoachToolHandlers> = {}): Reco
   const notes: NoteDraft[] = [];
   const flags: RecordingTools['flags'] = [];
   const calls: string[] = [];
+  const meals: RecordingTools['meals'] = [];
   let n = 0;
   const base: CoachToolHandlers = {
     async getRecentWorkouts() { calls.push('getRecentWorkouts'); return [workout(daysAgo(1), { 'barbell-bench-press': [{ load: 60, reps: 10, rpe: 8 }] })]; },
@@ -103,6 +105,7 @@ export function recordingTools(overrides: Partial<CoachToolHandlers> = {}): Reco
     async searchHistory() { calls.push('searchHistory'); return []; },
     async getProgress() { calls.push('getProgress'); return [weighIn(daysAgo(1), 80)]; },
     async getNutritionDay() { calls.push('getNutritionDay'); return { energyKcal: 1500, proteinGrams: 90, carbohydrateGrams: 150, fatGrams: 50, targets: TARGETS }; },
+    async logMeal(m) { calls.push('logMeal'); meals.push(m); return { id: `meal-${++n}`, duplicate: false }; },
     async getCheckIns() { calls.push('getCheckIns'); return [checkIn('2026-12-23')]; },
     async getActivePlan() { calls.push('getActivePlan'); return null; },
     async getMetrics() { calls.push('getMetrics'); return { signals: [], alerts: [], muscles: [] }; },
@@ -110,5 +113,5 @@ export function recordingTools(overrides: Partial<CoachToolHandlers> = {}): Reco
     async createProposal(p) { calls.push('createProposal'); proposals.push(p); return { id: `prop-${++n}` }; },
     async flagSafety(args) { calls.push('flagSafety'); flags.push(args); },
   };
-  return Object.assign(base, overrides, { proposals, notes, flags, calls });
+  return Object.assign(base, overrides, { proposals, notes, flags, calls, meals });
 }

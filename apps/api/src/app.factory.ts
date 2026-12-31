@@ -41,7 +41,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<NestExp
 
 /** Limite de corpo para rotas comuns (a foto de refeição usa BODY_LIMIT). */
 export const SMALL_BODY_BYTES = 256 * 1024;
-const LARGE_BODY_PATHS = new Set(['/v1/meals/analyze', '/v1/body/scans']);
+const LARGE_BODY_PATHS = new Set(['/v1/meals/analyze', '/v1/body/scans', '/v1/coach/messages']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**

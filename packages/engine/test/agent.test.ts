@@ -5,10 +5,10 @@ import { coachContext, recordingTools } from './fixtures.js';
 const call = (name: string, args: unknown, id = `c-${name}`) => ({ toolCalls: [{ id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }] });
 
 describe('toolDefinitions', () => {
-  it('13 ferramentas com JSON Schema', () => {
+  it('14 ferramentas com JSON Schema', () => {
     const defs = toolDefinitions();
     expect(defs.map((d) => d.name).sort()).toEqual([
-      'create_proposal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'save_memory_note', 'search_exercises', 'search_history',
+      'create_proposal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'log_meal', 'save_memory_note', 'search_exercises', 'search_history',
     ]);
     for (const d of defs) {
       expect(d.parameters.type).toBe('object');
@@ -31,7 +31,7 @@ describe('runCoachAgent com LLM', () => {
     expect(r.model).toBe('mock-model');
     expect(r.provider).toBe('mock');
     expect(r.promptVersion).toBe(COACH_PROMPT_VERSION);
-    expect(COACH_PROMPT_VERSION).toBe('coach-v6');
+    expect(COACH_PROMPT_VERSION).toBe('coach-v7');
     // segunda chamada recebeu o resultado da ferramenta
     const second = llm.calls[1]!.messages;
     const toolMsg = second.find((m) => m.role === 'tool')!;
@@ -40,7 +40,7 @@ describe('runCoachAgent com LLM', () => {
     // system prompt + contexto + ferramentas
     expect(String(llm.calls[0]!.messages[0]!.content)).toMatch(/personal trainer/);
     expect(String(llm.calls[0]!.messages[1]!.content)).toMatch(/"goal":"hypertrophy"/);
-    expect(llm.calls[0]!.options.tools).toHaveLength(13);
+    expect(llm.calls[0]!.options.tools).toHaveLength(14);
     expect(llm.calls[0]!.messages.at(-1)).toEqual({ role: 'user', content: 'como está meu supino?' });
   });
 

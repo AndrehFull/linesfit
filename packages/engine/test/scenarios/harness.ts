@@ -48,6 +48,7 @@ export function memoryTools(h: HistoryInput, metrics: () => { signals: StatusSig
   const since = (days: number) => h.now.getTime() - days * 86_400_000;
   return {
     proposals, notes, flags,
+    async logMeal() { return { id: 'meal', duplicate: false }; },
     async getRecentWorkouts({ limit }) {
       return [...completedWorkouts(h.workouts)].reverse().slice(0, limit);
     },

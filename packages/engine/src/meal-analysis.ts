@@ -49,7 +49,7 @@ function extractJson(text: string): unknown {
 const CONF_RANK: Record<Confidence, number> = { low: 0, moderate: 1, high: 2 };
 const minConf = (a: Confidence, b: Confidence): Confidence => (CONF_RANK[a] <= CONF_RANK[b] ? a : b);
 
-function mapItem(item: z.infer<typeof llmItemSchema>): MealItemInput {
+export function mapItem(item: z.infer<typeof llmItemSchema>): MealItemInput {
   const match = bestFoodMatch(item.name);
   const grams = item.grams ?? null;
   let confidence: Confidence = item.confidence ?? 'low';

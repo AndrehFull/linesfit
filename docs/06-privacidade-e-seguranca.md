@@ -32,6 +32,7 @@ URLs de acesso são assinadas, curtas e geradas sob autorização. Buckets não 
 - O rosto é coberto no aparelho, antes do envio; a foto original não sai dele. Quem confirma a posição da tarja é a pessoa.
 - A API remove EXIF e qualquer dado depois do fim da imagem. Só para maiores de 18 anos.
 - A análise usa um modelo da OpenAI (GPT) por meio do kie.ai: três leituras da mesma foto, e só entra a medida que se repete.
+- Foto de comida no chat do coach: exige `ai_analysis`, vai só para a IA e é descartada; na conversa fica apenas "[1 foto]".
 - `ai_analysis` libera o envio ao provedor de IA; `photo_storage` libera guardar. Sem o segundo, a foto é descartada após a análise.
 - As fotos não têm endereço público nem assinado: saem só por `GET /v1/body/photos/:id`, para o dono logado, sem cache.
 - Retirar `photo_storage`, apagar a avaliação ou excluir a conta apaga os arquivos. A cópia do banco não contém fotos.

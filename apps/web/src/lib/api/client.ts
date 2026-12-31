@@ -146,7 +146,7 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     status: () => call('status', statusSignalSchema.array()),
     body: () => call('body', bodyInsightsSchema),
     coachMessages: (p = {}) => call('coachMessages', coachMessageSchema.array(), { query: { limit: p.limit, before: p.before } }),
-    sendCoach: (text) => call('sendCoach', sendCoachMessageResponseSchema, { body: sendCoachMessageRequestSchema.parse({ text }) }),
+    sendCoach: (text, images) => call('sendCoach', sendCoachMessageResponseSchema, { body: sendCoachMessageRequestSchema.parse({ text, ...(images?.length ? { images } : {}) }) }),
     markRead: (ids) => call('markRead', markReadResponseSchema, { body: markReadRequestSchema.parse(ids && ids.length ? { ids } : {}) }),
     proposals: (status) => call('proposals', coachProposalSchema.array(), { query: { status } }),
     acceptProposal: (id) => call('acceptProposal', decideProposalResponseSchema, { params: { id }, body: {} }),

@@ -2,12 +2,14 @@ import { Injectable } from '@nestjs/common';
 import {
   and, asc, checkIns, coachMessages, coachNotes, coachProposals, count, eq, safetyFlags, sql, workouts, type AnyPgColumn, type Database, type SQL,
 } from '@linesfit/database';
+import type { Meal, MealType } from '@linesfit/contracts';
 import { estimateOneRepMax, summarizePeriods, type HistoryHit } from '@linesfit/engine';
-import { daysAgo, localDate } from '../common/time.js';
+import { daysAgo, localDate, localInstant } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { MenuService } from '../plans/menu.service.js';
 import { PlansService } from '../plans/plans.service.js';
+import { insertMeal } from '../domain/meal-store.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import {
   activeTrainingPlan, loadActivities, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
@@ -31,6 +33,14 @@ export function monthStart(today: string, monthsAgo: number): string {
   const [y, m] = today.split('-').map(Number) as [number, number];
   return new Date(Date.UTC(y, m - 1 - monthsAgo, 1)).toISOString().slice(0, 10);
 }
+
+/** refeição como o coach a vê */
+export const compactMeal = (m: Meal) => ({
+  id: m.id, mealType: m.mealType, kcal: Math.round(m.energyKcal), proteinG: Math.round(m.proteinGrams),
+  items: m.items.map((i) => `${i.name} ${i.grams ? `${Math.round(i.grams)} g` : i.portionDescription}`.trim()),
+});
+
+const MEAL_TIME: Record<MealType, string> = { breakfast: '08:00', lunch: '12:30', snack: '16:00', dinner: '20:00', supper: '22:30', other: '12:00' };
 
 const e1rm = (loadKg: number, reps: number) => (reps <= 0 ? null : Math.round(estimateOneRepMax(loadKg, reps) * 10) / 10);
 
@@ -65,13 +75,27 @@ export class CoachToolsFactory {
       getProgress: async ({ days }) => loadProgress(db, user, { since: daysAgo(days) }),
       getNutritionDay: async ({ date }) => {
         const meals = await loadMeals(db, user, { localDate: { date, timezone: user.timezone } });
-        const base = { ...sumTotals(meals), ...(await this.plans.dayTargets(user, date)) };
+        const base = {
+          ...sumTotals(meals), ...(await this.plans.dayTargets(user, date)),
+          meals: meals.map(compactMeal),
+        };
         if (date !== localDate(user.timezone)) return base;
         const { slots } = await this.menus.menu(user);
         return { ...base, suggestedMenu: slots.filter((s) => s.status === 'open').map((s) => ({
           meal: s.mealType,
           options: s.options.slice(0, 3).map((o) => `${o.title} (${o.items.map((i) => `${i.portionDescription} ${i.name}`).join('; ')}) ${o.energyKcal} kcal, ${o.proteinGrams} g prot`),
         })) };
+      },
+      logMeal: async ({ mealType, date, time, items, source, replacesMealId }) => {
+        const sameDay = await loadMeals(db, user, { localDate: { date, timezone: user.timezone } });
+        // a conversa antiga volta ao modelo a cada mensagem: a mesma refeição não entra duas vezes
+        const key = (m: Pick<Meal, 'items'>) => m.items.map((i) => `${i.name}:${Math.round(i.energyKcal)}`).sort().join('|');
+        const dup = sameDay.find((m) => m.mealType === mealType && m.id !== replacesMealId && key(m) === key({ items: items as Meal['items'] }));
+        if (dup) return { id: dup.id, duplicate: true };
+        const at = date === localDate(user.timezone) && mealType === 'other' && !time ? new Date() : localInstant(user.timezone, date, time ?? MEAL_TIME[mealType]);
+        const meal = await insertMeal(db, user, { eatenAt: new Date(Math.min(at.getTime(), Date.now())), mealType, source, items, replacesId: replacesMealId });
+        if (!meal) throw new Error('a refeição a corrigir não existe mais');
+        return { id: meal.id, duplicate: false };
       },
       getCheckIns: async ({ days }) => loadCheckIns(db, user, { sinceDate: localDate(user.timezone, daysAgo(days)) }),
       getPeriodSummary: async ({ months, endMonthsAgo, bucket }) => {
