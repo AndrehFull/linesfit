@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { todaySchema, type Today, type Workout } from '@linesfit/contracts';
 import type { Database } from '@linesfit/database';
-import { activityNote, adjustDayForCheckIn, computeStatusSignals, streakWeeks, suggestLoads } from '@linesfit/engine';
+import { activityNote, adjustDayForCheckIn, computeStatusSignals, findExercise, streakWeeks, suggestLoads } from '@linesfit/engine';
 import { cardioFor } from '../activities/cardio.js';
 import { CoachService } from '../coach/coach.service.js';
 import { greetingFor, localDate, localHour } from '../common/time.js';
@@ -47,7 +47,11 @@ export class TodayService {
       let note: string | null = null;
       if (inProgress && inPlanDay) {
         // em andamento: usa o snapshot já ajustado no início do treino
-        day = { ...inPlanDay, exercises: inProgress.plannedExercises.length ? inProgress.plannedExercises : inPlanDay.exercises };
+        day = { ...inPlanDay, name: inProgress.name, exercises: inProgress.plannedExercises.length ? inProgress.plannedExercises : inPlanDay.exercises };
+      } else if (inProgress?.plannedExercises.length) {
+        // treino avulso, fora dos dias do plano
+        const focus = [...new Set(inProgress.plannedExercises.flatMap((e) => findExercise(e.exerciseId)?.primary ?? []))];
+        day = { key: '★', name: inProgress.name, focus, exercises: inProgress.plannedExercises };
       } else {
         const adjusted = adjustDayForCheckIn(nextPlanDay(plan, workouts), checkIn);
         day = adjusted.day;

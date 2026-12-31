@@ -1,5 +1,6 @@
 import type { ActivityKind, Alert, Exercise, LoadSuggestion, PlanDay, StatusSignal, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, NoteDraft, ProposalDraft } from '../types.js';
+import { HOME_LABEL, homeVersion } from '../home-workout.js';
 import { alternativesFor, findExercise, searchExercises } from '../catalog.js';
 import { atJoint, weightRateBand } from '../metrics.js';
 import { energyFloorKcal } from '../nutrition.js';
@@ -93,7 +94,7 @@ async function recentWorkouts(tools: CoachToolHandlers, state: ToolRunState): Pr
 function nextDay(ctx: CoachContext, workouts: Workout[]): PlanDay | null {
   const days = ctx.activePlan?.content.days ?? [];
   if (days.length === 0) return null;
-  const last = completedWorkouts(workouts).pop();
+  const last = completedWorkouts(workouts).filter((w) => days.some((d) => d.key === w.dayKey)).pop();
   const idx = last ? days.findIndex((d) => d.key === last.dayKey) : -1;
   return days[(idx + 1) % days.length] ?? null;
 }
@@ -603,6 +604,20 @@ async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: T
   }
   if (cautionRules.includes('clinical_request')) {
     parts.push('Sobre medicamentos e hormônios: isso é decisão médica, não consigo orientar. Converse com um médico.');
+  }
+
+  const atHome = has(/\b(treino|treinar|treina)\b.*\b(em casa|no hotel)\b|\b(em casa|no hotel)\b.*\b(treino|treinar)\b|\bacademia\b.*\b(fechad[ao]|fechou|nao abre)\b/);
+  if (atHome && !mentionsPain) {
+    const day = nextDay(ctx, await tools.getRecentWorkouts({ limit: 20 }));
+    if (day) {
+      const at = has(/\bhalter(es)?\b/) && !has(/\bsem halter(es)?\b/) || ctx.interview.equipment === 'home_dumbbells' ? 'home_dumbbells' : 'bodyweight';
+      const home = homeVersion(day, at, ctx.interview);
+      const pl = proposalsLine(await createProposals([{
+        kind: 'other', title: `Treino de hoje ${HOME_LABEL[at]}`, rationale: `Os mesmos músculos do Treino ${day.key}. Vale só para hoje: seu plano não muda.`, evidence: [excerpt],
+        payload: { type: 'today_workout', name: home.name.slice(0, 60), dayKey: day.key, exercises: home.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: Math.min(6, e.sets) })) },
+      }], ctx, tools, state, 1));
+      if (pl) parts.push(`Montei seu treino ${HOME_LABEL[at]}: ${home.exercises.map((e) => e.name).join(', ')}. Toque em **Iniciar treino** e registre as séries normalmente.${at === 'bodyweight' ? ' Se tiver halteres, me diga que eu refaço.' : ''}`);
+    }
   }
 
   const returning = has(/\b(voltei|retomar|retomando|voltando a treinar|fiquei (\w+ ){0,3}(parad[oa]|sem treinar)|sem treinar)\b/);

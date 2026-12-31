@@ -27,7 +27,7 @@ export class WorkoutsController {
     @Body(zodPipe(startWorkoutRequestSchema)) body: StartWorkoutRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<Workout> {
-    const { workout, created } = await this.workouts.start(user, body.dayKey);
+    const { workout, created } = await this.workouts.start(user, body.dayKey, body.at);
     res.status(created ? HttpStatus.CREATED : HttpStatus.OK);
     return workout;
   }

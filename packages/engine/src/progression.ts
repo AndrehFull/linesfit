@@ -1,5 +1,5 @@
 import type { CheckIn, LoadSuggestion, PlanExercise, TrainingPlanContent, Workout, WorkoutSet } from '@linesfit/contracts';
-import { EXERCISES, findExercise } from './catalog.js';
+import { EXERCISES, ON_REQUEST_ONLY, findExercise } from './catalog.js';
 import { JOINT_LABELS, completedWorkouts, fmt, type JointRegion } from './util.js';
 
 type PlanDayT = TrainingPlanContent['days'][number];
@@ -158,7 +158,7 @@ export function adjustDayForCheckIn(day: PlanDayT, checkIn: CheckIn | null): { d
       const ex = findExercise(pe.exerciseId);
       if (!ex || !ex.stresses.some((s) => pain.includes(s))) { next.push(pe); continue; }
       // alternative must be available wherever the original is (keeps equipment compatible) and not stress the painful region
-      const alt = EXERCISES.find((a) => a.primary === ex.primary && !used.has(a.id) && !a.stresses.some((s) => pain.includes(s)) && ex.equipment.every((eq) => a.equipment.includes(eq)));
+      const alt = EXERCISES.find((a) => a.primary === ex.primary && !ON_REQUEST_ONLY.has(a.id) && !used.has(a.id) && !a.stresses.some((s) => pain.includes(s)) && ex.equipment.every((eq) => a.equipment.includes(eq)));
       if (alt) {
         used.add(alt.id);
         swapped.push(`${pe.name} → ${alt.name}`);

@@ -1,6 +1,6 @@
 import type { Exercise, Goal, Interview, MuscleGroup, PlanDay, PlanExercise, ProposalPayload, TrainingPlanContent } from '@linesfit/contracts';
 import type { GeneratedPlanDraft } from './types.js';
-import { EXERCISES, TIMED_EXERCISES, findExercise, isAvoided, isEquipmentCompatible, isPreferred } from './catalog.js';
+import { EXERCISES, ON_REQUEST_ONLY, TIMED_EXERCISES, findExercise, isAvoided, isEquipmentCompatible, isPreferred } from './catalog.js';
 import { JOINT_LABELS, MUSCLE_LABELS, jointRegionsFromText, weeklyTargetSets, type JointRegion } from './util.js';
 
 /** estimated minutes per working set including rest (spec: ~3 min) */
@@ -77,7 +77,8 @@ function pickExercise(
   slot: Slot, interview: Interview, injured: JointRegion[], usedInDay: Set<string>, usedInWeek: Map<string, number>,
   previousIds: Set<string>, info: PlanBuildInfo,
 ): Exercise | null {
-  const base = EXERCISES.filter((e) => e.primary === slot.muscle && isEquipmentCompatible(e, interview.equipment) && !isAvoided(e, interview) && !usedInDay.has(e.id));
+  const base = EXERCISES.filter((e) => e.primary === slot.muscle && isEquipmentCompatible(e, interview.equipment) && !isAvoided(e, interview) && !usedInDay.has(e.id)
+    && (!ON_REQUEST_ONLY.has(e.id) || isPreferred(e, interview)));
   const safe = base.filter((e) => !e.stresses.some((s) => injured.includes(s)));
   for (const e of base) if (!safe.includes(e) && !info.excludedByInjury.includes(e.name)) info.excludedByInjury.push(e.name);
   if (safe.length === 0) return null;
@@ -126,7 +127,7 @@ export function estimateDayMinutes(day: PlanDay): number {
   return day.exercises.reduce((s, e) => s + e.sets, 0) * MINUTES_PER_SET;
 }
 
-function planExerciseFrom(e: Exercise, sets: number, goal: Goal, deload: boolean): PlanExercise {
+export function planExerciseFrom(e: Exercise, sets: number, goal: Goal, deload: boolean): PlanExercise {
   const scheme = repSchemeFor(goal, e);
   const notes: string[] = [];
   if (TIMED_EXERCISES.has(e.id)) notes.push('Repetições contadas em segundos.');
@@ -248,6 +249,14 @@ export function applyProposalToPlan(plan: TrainingPlanContent, payload: Proposal
       }
       return copy;
     }
+    case 'add_exercise': {
+      const added = findExercise(payload.exerciseId);
+      const day = copy.days.find((d) => d.key === payload.dayKey);
+      if (!added || !day || day.exercises.some((e) => e.exerciseId === added.id)) return copy;
+      day.exercises.push(planExerciseFrom(added, payload.sets, interview.goal, copy.deload));
+      if (!day.focus.includes(added.primary)) day.focus.push(added.primary);
+      return copy;
+    }
     case 'adjust_volume': {
       for (const day of copy.days) {
         if (day.key !== payload.dayKey) continue;
@@ -275,6 +284,7 @@ export function applyProposalToPlan(plan: TrainingPlanContent, payload: Proposal
       return generateTrainingPlan({ ...interview, daysPerWeek: payload.daysPerWeek }).content;
     case 'nutrition_target':
     case 'log_activity':
+    case 'today_workout':
     case 'none':
     default:
       return copy;

@@ -2,25 +2,26 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import {
   interviewSchema, proposalPayloadSchema,
   type Alert, type CheckIn, type CoachMessage, type CoachNote, type CoachProposal, type CoachTrigger, type DecideProposalResponse,
-  type Meal, type NutritionTargets, type TrainingPlan, type Workout,
+  type Meal, type NutritionTargets, type ProposalPayload, type TrainingPlan, type Workout,
 } from '@linesfit/contracts';
 import {
-  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, ne, type Database, type SQL,
+  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, ne, workouts, type Database, type SQL,
 } from '@linesfit/database';
 import {
-  activityBonusKcal, applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent, withActivityBonus,
+  activityBonusKcal, adjustDayForCheckIn, applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent, todayWorkoutDay, withActivityBonus,
   type CoachContext, type HistoryInput,
 } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { LlmRegistry } from '../ai/llm.registry.js';
 import { daysAgo, localDate } from '../common/time.js';
+import { isUniqueViolation } from '../common/errors.js';
 import { safeErrorText } from '../common/safe-error.js';
 import type { AuthUser } from '../common/types.js';
 import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
 import { sumTotals } from '../domain/nutrition-math.js';
-import { findUser, latestInterview, loadBodyScans, loadProgress, owned } from '../domain/queries.js';
+import { findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
 import { ActivitiesService } from '../activities/activities.module.js';
 import { cardioFor } from '../activities/cardio.js';
@@ -309,11 +310,12 @@ export class CoachService {
 
   /**
    * Aceita e aplica a proposta:
-   * - swap_exercise / adjust_volume / deload → applyProposalToPlan sobre o plano ativo (nova versão; deload mantém os exercícios);
+   * - swap_exercise / add_exercise / adjust_volume / deload → applyProposalToPlan sobre o plano ativo (nova versão; deload mantém os exercícios);
    * - new_block → generateTrainingPlan(interview, { previous }) (variações novas);
    * - reduce_days → nova versão da entrevista com daysPerWeek e plano regenerado;
    * - nutrition_target → novas metas (energia/proteína; carbo recalculado);
    * - log_activity → registra a atividade que o usuário contou;
+   * - today_workout → inicia um treino avulso, só de hoje;
    * - none/other → só registra o aceite.
    */
   async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
@@ -322,7 +324,7 @@ export class CoachService {
     // Reivindica a proposta ANTES de aplicar: dois aceites simultâneos não podem gerar duas versões do plano.
     await this.decide(user, id, 'accepted');
     try {
-      const { plan, targets } = await this.applyProposal(user, current, payload);
+      const { plan, targets, workoutId } = await this.applyProposal(user, current, payload);
       let proposal: CoachProposal;
       if (plan) {
         const [row] = await this.db.update(coachProposals).set({ appliedPlanId: plan.id, updatedAt: new Date() })
@@ -331,7 +333,7 @@ export class CoachService {
       } else {
         proposal = (await this.listProposalsById(user, [id]))[0]!;
       }
-      return { proposal, plan, targets };
+      return { proposal, plan, targets, workoutId };
     } catch (error) {
       // falhou ao aplicar: devolve para pendente (o usuário pode tentar de novo)
       await this.db.update(coachProposals).set({ status: 'pending', decidedAt: null, updatedAt: new Date() })
@@ -347,7 +349,8 @@ export class CoachService {
 
   private async applyProposal(
     user: AuthUser, current: { id: string; title: string; rationale: string }, payload: ReturnType<typeof proposalPayloadSchema.parse>,
-  ): Promise<{ plan: TrainingPlan | null; targets: NutritionTargets | null }> {
+  ): Promise<{ plan: TrainingPlan | null; targets: NutritionTargets | null; workoutId: string | null }> {
+    let workoutId: string | null = null;
     let plan: TrainingPlan | null = null;
     let targets: NutritionTargets | null = null;
     const snapshot = { source: 'proposal', proposalId: current.id, payload };
@@ -357,6 +360,8 @@ export class CoachService {
     } else if (payload.type === 'log_activity') {
       const { type: _type, ...activity } = payload;
       await this.activities.create(user, activity);
+    } else if (payload.type === 'today_workout') {
+      workoutId = await this.startTodayWorkout(user, payload);
     } else if (payload.type !== 'none') {
       const active = await this.plans.active(user);
       if (!active) throw new ConflictException('Não há plano de treino ativo para aplicar a proposta.');
@@ -376,7 +381,27 @@ export class CoachService {
         plan = await this.plans.activateTrainingPlan(user, { content, rationale }, snapshot);
       }
     }
-    return { plan, targets };
+    return { plan, targets, workoutId };
+  }
+
+  /** Treino avulso: começa na hora, sem mudar o plano. Com dayKey, conta como aquele dia na rotação. */
+  private async startTodayWorkout(user: AuthUser, payload: Extract<ProposalPayload, { type: 'today_workout' }>): Promise<string> {
+    const interviewRow = await latestInterview(this.db, user);
+    if (!interviewRow) throw new ConflictException('Complete a entrevista antes de aceitar propostas.');
+    const active = await this.plans.active(user);
+    const inPlan = !!payload.dayKey && !!active?.content.days.some((d) => d.key === payload.dayKey);
+    const checkIn = await findCheckInByDate(this.db, user, localDate(user.timezone));
+    const { day } = adjustDayForCheckIn(todayWorkoutDay(payload, interviewSchema.parse(interviewRow.responses)), checkIn);
+    try {
+      const [row] = await this.db.insert(workouts).values({
+        tenantId: user.tenantId, userId: user.userId, generatedPlanId: inPlan ? active!.id : null, dayKey: inPlan ? payload.dayKey : null,
+        name: payload.name, status: 'in_progress', startedAt: new Date(), plannedExercises: day.exercises,
+      }).returning({ id: workouts.id });
+      return row!.id;
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('Já existe um treino em andamento. Conclua-o antes de iniciar outro.');
+      throw error;
+    }
   }
 
   private async applyNutritionTarget(user: AuthUser, requestedKcal: number, proteinGrams: number, title: string): Promise<NutritionTargets> {

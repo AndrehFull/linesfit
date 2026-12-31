@@ -54,7 +54,7 @@ export class InsightsService {
       const parsed = proposalPayloadSchema.safeParse(p.payload);
       if (!parsed.success) continue;
       if (parsed.data.type === 'swap_exercise') exerciseIds.add(parsed.data.fromExerciseId);
-      if (parsed.data.type === 'adjust_volume') exerciseIds.add(parsed.data.exerciseId);
+      if (parsed.data.type === 'adjust_volume' || parsed.data.type === 'add_exercise') exerciseIds.add(parsed.data.exerciseId);
     }
     for (const a of detectAlerts(history)) if (a.exerciseId) exerciseIds.add(a.exerciseId);
     const focus = [...new Set([...exerciseIds].map((id) => findExercise(id)?.primary).filter((m): m is MuscleGroup => !!m))];

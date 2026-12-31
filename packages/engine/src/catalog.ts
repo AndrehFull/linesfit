@@ -1,5 +1,7 @@
 import type { Equipment, Exercise, Interview, MuscleGroup } from '@linesfit/contracts';
+import { ALIASES, EXTRA_EXERCISES, ON_REQUEST_ONLY } from './catalog-extra.js';
 import { normalizeText } from './util.js';
+export { ON_REQUEST_ONLY } from './catalog-extra.js';
 
 type Stress = Exercise['stresses'][number];
 
@@ -120,10 +122,12 @@ export const EXERCISES: readonly Exercise[] = Object.freeze([
   ex('single-leg-calf-raise', 'Panturrilha unilateral no degrau', 'calves', [], ALL, 'isolation', 0, ['ankle'], ['Calcanhar desce abaixo do degrau', 'Segure em algo para equilíbrio']),
   ex('dumbbell-calf-raise', 'Panturrilha em pé com halteres', 'calves', [], DB, 'isolation', 1, ['ankle'], ['Halteres ao lado do corpo', 'Suba e desça devagar']),
   ex('leg-press-calf-raise', 'Panturrilha no leg press', 'calves', [], GYM, 'isolation', 2, ['ankle'], ['Ponta dos pés na plataforma', 'Joelhos estendidos sem travar']),
+  // os de cima vêm primeiro: são a preferência na montagem automática do plano
+  ...EXTRA_EXERCISES,
 ]);
 
 /** isometric/time-based exercises: reps count as seconds */
-export const TIMED_EXERCISES: ReadonlySet<string> = new Set(['plank', 'side-plank', 'dead-hang', 'farmers-walk']);
+export const TIMED_EXERCISES: ReadonlySet<string> = new Set(['plank', 'side-plank', 'dead-hang', 'farmers-walk', 'plate-pinch', 'hollow-hold', 'stomach-vacuum', 'wall-sit', 'mountain-climber', 'jump-rope', 'sled-push', 'wrist-roller']);
 
 const byId = new Map(EXERCISES.map((e) => [e.id, e]));
 
@@ -153,19 +157,23 @@ export function isPreferred(exercise: Exercise, interview: Pick<Interview, 'pref
 }
 
 export function searchExercises(query: string): Exercise[] {
-  const q = normalizeText(query);
+  const plain = (text: string): string => normalizeText(text).replace(/[^a-z0-9]+/g, ' ').trim();
+  const q = plain(query);
   if (!q) return [...EXERCISES];
   const tokens = q.split(' ');
   const scored: Array<{ e: Exercise; score: number; idx: number }> = [];
   EXERCISES.forEach((e, idx) => {
-    const name = normalizeText(e.name);
+    const name = plain(e.name);
+    const alias = ALIASES[e.id] ?? '';
     const id = e.id.replace(/-/g, ' ');
     let score = 0;
-    if (name === q || e.id === q) score = 100;
+    if (name === q || id === q) score = 100;
     else if (name.startsWith(q)) score = 80;
     else if (name.includes(q)) score = 60;
     else if (id.includes(q)) score = 50;
-    else if (tokens.every((t) => name.includes(t) || id.includes(t))) score = 30;
+    else if (alias.includes(q)) score = 40;
+    else if (tokens.every((t) => name.includes(t) || id.includes(t) || alias.includes(t))) score = 30;
+    if (score && name.includes('unilateral') && !q.includes('unilateral')) score -= 5;
     if (score > 0) scored.push({ e, score, idx });
   });
   return scored.sort((a, b) => b.score - a.score || a.idx - b.idx).map((s) => s.e);
@@ -179,7 +187,7 @@ export function alternativesFor(exerciseId: string, interview: Pick<Interview, '
   const original = findExercise(exerciseId);
   if (!original) return [];
   const candidates = EXERCISES.filter(
-    (e) => e.id !== original.id && e.primary === original.primary && isEquipmentCompatible(e, interview.equipment) && !isAvoided(e, interview),
+    (e) => e.id !== original.id && !ON_REQUEST_ONLY.has(e.id) && e.primary === original.primary && isEquipmentCompatible(e, interview.equipment) && !isAvoided(e, interview),
   );
   const overlap = (e: Exercise): number => e.stresses.filter((s) => original.stresses.includes(s)).length;
   return candidates

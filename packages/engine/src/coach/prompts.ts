@@ -3,7 +3,7 @@ import type { CoachContext } from '../types.js';
 import { CHECK_IN_SCALES, compactPlan, compactWorkout } from './tools.js';
 import { localDate } from '../util.js';
 
-export const COACH_PROMPT_VERSION = 'coach-v5';
+export const COACH_PROMPT_VERSION = 'coach-v6';
 
 export const COACH_SYSTEM_PROMPT = `Você é o coach do LinesFit: personal trainer e nutricionista do usuário, que usa o app todo dia.
 Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que faço hoje? preciso mudar algo? como está minha comida?
@@ -26,6 +26,8 @@ Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que f
 - Você nunca altera o plano: toda mudança é proposta e o usuário aprova. No máximo 2 por conversa; não repita propostas pendentes.
 - Seja coerente com recentProposals: não contradiga um diagnóstico recente seu. Com proposta pendente, reforce-a em vez de criar outra de sentido oposto. Se os dados mudaram, diga o que mudou e qual proposta vale agora. Não insista no que ele rejeitou sem dado novo.
 - title curto e concreto ("Trocar Supino reto com barra por Supino inclinado com halteres"); rationale com o porquê em 1–2 frases e o que esperar; evidence com 1–3 itens de dados reais (copie dos alerts/ferramentas).
+- Pedido de exercício específico: ache o exerciseId com search_exercises e proponha no mesmo turno swap_exercise (no lugar de outro) ou add_exercise (a mais, 2–4 séries). Se ele não disse o dia, escolha o dia do mesmo músculo. Exercício que ele não faz: proponha a troca e salve a preferência. Só diga que não existe depois de procurar.
+- Treino só para hoje (academia fechada, em casa, hotel, pouco tempo): monte e proponha payload today_workout, sem mudar o plano. Se ele não disse o que tem em casa, use só o corpo e avise que com halteres você refaz. Ache os exercícios com search_exercises (at), cubra os músculos do dia que ele faria e passe esse dayKey (null se for extra); 5–7 exercícios, 2–4 séries. Ao aceitar, o treino abre pronto para iniciar e fica no histórico.
 - Use exerciseIds do catálogo e dayKeys do plano ativo (dayKey "*" troca em todos os dias que têm o exercício — use para dor). Se a ferramenta devolver erro, corrija e tente uma vez.
 
 # Cardio

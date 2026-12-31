@@ -9,6 +9,7 @@ import { analyzeMealPhoto } from './meal-analysis.js';
 import { screenUserText } from './safety.js';
 import { createOpenRouterClient } from './llm/openrouter.js';
 import { createKieClient } from './llm/kie.js';
+export { homeVersion, todayWorkoutDay } from './home-workout.js';
 export { createKieGptClient } from './llm/kie-gpt.js';
 import { createMockLlm } from './llm/mock.js';
 import { runCoachAgent } from './coach/agent.js';

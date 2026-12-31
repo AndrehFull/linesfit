@@ -253,7 +253,11 @@ export const workoutSchema = z.object({
 });
 export type Workout = z.infer<typeof workoutSchema>;
 
-export const startWorkoutRequestSchema = z.object({ dayKey: z.string().max(4) });
+export const startWorkoutRequestSchema = z.object({
+  dayKey: z.string().max(4),
+  /** treinar em casa hoje: troca os exercícios só neste treino, sem mudar o plano */
+  at: z.enum(['home_dumbbells', 'bodyweight']).optional(),
+});
 export type StartWorkoutRequest = z.infer<typeof startWorkoutRequestSchema>;
 
 export const logSetRequestSchema = z.object({
@@ -714,12 +718,18 @@ export type ProposalKind = z.infer<typeof proposalKindSchema>;
 /** Payloads aplicáveis automaticamente ao aceitar */
 export const proposalPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('swap_exercise'), dayKey: z.string(), fromExerciseId: z.string(), toExerciseId: z.string() }),
+  z.object({ type: z.literal('add_exercise'), dayKey: z.string(), exerciseId: z.string(), sets: z.number().int().min(1).max(6) }),
   z.object({ type: z.literal('adjust_volume'), dayKey: z.string(), exerciseId: z.string(), sets: z.number().int().min(1).max(10) }),
   z.object({ type: z.literal('deload') }),
   z.object({ type: z.literal('new_block') }),
   z.object({ type: z.literal('reduce_days'), daysPerWeek: z.number().int().min(2).max(6) }),
   z.object({ type: z.literal('nutrition_target'), energyKcal: z.number().int().min(1000).max(6000), proteinGrams: z.number().int().min(40).max(400) }),
   z.object({ type: z.literal('log_activity'), date: isoDate, ...activityFields }),
+  /** treino avulso só para hoje; dayKey = dia do plano que ele substitui (null = extra) */
+  z.object({
+    type: z.literal('today_workout'), name: z.string().trim().min(3).max(60), dayKey: z.string().max(4).nullable(),
+    exercises: z.array(z.object({ exerciseId: z.string(), sets: z.number().int().min(1).max(6) })).min(1).max(12),
+  }),
   z.object({ type: z.literal('none') }),
 ]);
 export type ProposalPayload = z.infer<typeof proposalPayloadSchema>;
@@ -776,6 +786,8 @@ export const decideProposalResponseSchema = z.object({
   proposal: coachProposalSchema,
   plan: trainingPlanSchema.nullable(),
   targets: nutritionTargetsSchema.nullable(),
+  /** treino criado ao aceitar (today_workout) */
+  workoutId: uuidSchema.nullish(),
 });
 export type DecideProposalResponse = z.infer<typeof decideProposalResponseSchema>;
 

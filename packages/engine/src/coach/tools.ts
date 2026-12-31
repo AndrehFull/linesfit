@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { coachNoteSchema, createActivityRequestSchema, isoDate, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
+import { coachNoteSchema, createActivityRequestSchema, isoDate, muscleGroupSchema, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
 import type { ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft } from '../types.js';
-import { findExercise } from '../catalog.js';
+import { EXERCISES, findExercise, isAvoided, isEquipmentCompatible, searchExercises } from '../catalog.js';
 import { formatPerformance } from '../progression.js';
+import { worksAtHome } from '../home-workout.js';
 import { dayNumber, localDate } from '../util.js';
 import { looksGarbled } from './text-quality.js';
 import { energyFloorKcal } from '../nutrition.js';
@@ -20,6 +21,7 @@ export const toolArgSchemas = {
     bucket: z.enum(['week', 'month']).default('month').describe('week só até 3 meses'),
   }),
   search_history: z.object({ query: z.string().trim().min(3).max(60), limit: z.number().int().min(1).max(20).default(10) }),
+  search_exercises: z.object({ query: z.string().trim().max(60).default('').describe('nome em português, ex.: "leg press 180"; vazio lista o músculo'), muscle: muscleGroupSchema.optional(), at: z.enum(['home_dumbbells', 'bodyweight']).optional().describe('só o que dá para fazer em casa: com halteres ou só com o corpo') }),
   get_active_plan: z.object({}),
   get_metrics: z.object({}),
   save_memory_note: z.object({
@@ -51,10 +53,11 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   get_check_ins: 'Check-ins diários (sono, energia, dor muscular, estresse, locais de dor) dos últimos N dias.',
   get_period_summary: 'Resumo por mês ou semana: treinos, melhores e1RM, peso médio, calorias/proteína médias, sono, energia e dias com dor. Use para comparar com meses atrás.',
   search_history: 'Busca uma palavra-chave (ex.: "ombro") nas mensagens antigas do usuário e nas anotações de check-ins e treinos, dos registros mais antigos aos mais novos.',
+  search_exercises: 'Procura exercícios no catálogo do app, por nome e/ou músculo, e devolve os exerciseIds. Use antes de propor troca ou inclusão, e antes de dizer que um exercício não existe.',
   get_active_plan: 'Plano de treino ativo completo (dias, exercícios, séries e faixas de reps).',
   get_metrics: 'Sinais de status, alertas e estado de cada grupo muscular calculados pelo engine.',
   save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros. Se o fato muda algo que já está em memory, informe replaces.',
-  create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none e log_activity → other). Para registrar corrida, esteira ou outra atividade que ele contou, use log_activity. exerciseIds devem existir no catálogo e no plano.',
+  create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none, log_activity, add_exercise e today_workout → other). Para incluir um exercício num dia do plano, use add_exercise; para pôr no lugar de outro, swap_exercise. Para registrar corrida, esteira ou outra atividade que ele contou, use log_activity. exerciseIds devem existir no catálogo e no plano.',
   flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
 };
 
@@ -92,7 +95,7 @@ export function compactPlan(plan: TrainingPlan | null): Record<string, unknown> 
 
 const PAYLOAD_KIND: Record<ProposalPayload['type'], ProposalDraft['kind']> = {
   swap_exercise: 'swap_exercise', adjust_volume: 'adjust_volume', deload: 'deload', new_block: 'new_block',
-  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', none: 'other',
+  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', add_exercise: 'other', today_workout: 'other', none: 'other',
 };
 
 /** semantic checks beyond the zod schema; returns an error message or null */
@@ -103,7 +106,7 @@ export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): s
     const from = findExercise(payload.fromExerciseId);
     const to = findExercise(payload.toExerciseId);
     if (!from) return `fromExerciseId "${payload.fromExerciseId}" não existe no catálogo`;
-    if (!to) return `toExerciseId "${payload.toExerciseId}" não existe no catálogo`;
+    if (!to) return `toExerciseId "${payload.toExerciseId}" não existe no catálogo; use search_exercises`;
     if (from.id === to.id) return 'fromExerciseId e toExerciseId são iguais';
     if (from.primary !== to.primary && !to.secondary.includes(from.primary)) return `${to.id} não trabalha o mesmo músculo principal de ${from.id}`;
     if (plan) {
@@ -117,6 +120,20 @@ export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): s
       }
     }
   }
+  if (payload.type === 'today_workout') {
+    const ids = payload.exercises.map((e) => e.exerciseId);
+    const missing = ids.filter((id) => !findExercise(id));
+    if (missing.length) return `exerciseIds fora do catálogo: ${missing.join(', ')}; use search_exercises`;
+    if (new Set(ids).size !== ids.length) return 'há exercício repetido na lista';
+    if (payload.dayKey && !plan?.content.days.some((d) => d.key === payload.dayKey)) return `dayKey "${payload.dayKey}" não existe no plano ativo (use null para treino extra)`;
+  }
+  if (payload.type === 'add_exercise') {
+    if (!findExercise(payload.exerciseId)) return `exerciseId "${payload.exerciseId}" não existe no catálogo; use search_exercises`;
+    const day = plan?.content.days.find((d) => d.key === payload.dayKey);
+    if (plan && !day) return `dayKey "${payload.dayKey}" não existe no plano ativo (dias: ${plan.content.days.map((d) => d.key).join(', ')})`;
+    if (day?.exercises.some((e) => e.exerciseId === payload.exerciseId)) return `${payload.exerciseId} já está no dia ${payload.dayKey}`;
+    if (day && day.exercises.length >= 12) return `o dia ${payload.dayKey} já tem 12 exercícios; proponha uma troca`;
+  }
   if (payload.type === 'adjust_volume') {
     if (!findExercise(payload.exerciseId)) return `exerciseId "${payload.exerciseId}" não existe no catálogo`;
     if (plan) {
@@ -128,7 +145,7 @@ export function validateProposal(p: ProposalDraft, plan: TrainingPlan | null): s
   if (payload.type === 'reduce_days' && plan && payload.daysPerWeek >= plan.content.days.length) {
     return `reduce_days exige menos dias que o plano atual (${plan.content.days.length})`;
   }
-  if (['swap_exercise', 'adjust_volume', 'deload', 'new_block', 'reduce_days'].includes(payload.type) && !plan) {
+  if (['swap_exercise', 'add_exercise', 'adjust_volume', 'deload', 'new_block', 'reduce_days'].includes(payload.type) && !plan) {
     return 'não há plano ativo para aplicar esta proposta';
   }
   return null;
@@ -156,7 +173,7 @@ export function validateActivity(p: ProposalDraft, context: Pick<CoachContext, '
 }
 
 export function proposalKey(payload: ProposalPayload): string {
-  return JSON.stringify(payload, Object.keys(payload).sort());
+  return JSON.stringify(payload, [...Object.keys(payload), 'exerciseId', 'sets'].sort());
 }
 
 /* ----------------------------- executor -------------------------------- */
@@ -265,6 +282,24 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
     case 'search_history': {
       const a = args as z.infer<typeof toolArgSchemas.search_history>;
       return { hits: await tools.searchHistory({ query: a.query, limit: a.limit }) };
+    }
+    case 'search_exercises': {
+      const a = args as z.infer<typeof toolArgSchemas.search_exercises>;
+      const inMuscle = (e: (typeof EXERCISES)[number]): boolean => (!a.muscle || e.primary === a.muscle || e.secondary.includes(a.muscle)) && (!a.at || worksAtHome(e, a.at));
+      let found = searchExercises(a.query).filter(inMuscle);
+      // nada com todas as palavras: mostra os que têm mais palavras em comum
+      const approximate = found.length === 0;
+      if (approximate) {
+        const score = new Map<(typeof EXERCISES)[number], number>();
+        for (const word of a.query.split(/\s+/).filter((w) => w.length >= 4)) for (const e of searchExercises(word)) score.set(e, (score.get(e) ?? 0) + 1);
+        found = [...score.entries()].filter(([e]) => inMuscle(e)).sort((x, y) => y[1] - x[1]).map(([e]) => e);
+      }
+      const list = found.map((e) => ({
+        exerciseId: e.id, name: e.name, muscle: e.primary, stresses: e.stresses,
+        ...(a.at || isEquipmentCompatible(e, context.interview.equipment) ? {} : { semEquipamento: true }),
+        ...(isAvoided(e, context.interview) ? { evitado: true } : {}),
+      }));
+      return { approximate, total: list.length, exercises: list.slice(0, 20) };
     }
     case 'get_active_plan':
       return { plan: compactPlan(await tools.getActivePlan()) };

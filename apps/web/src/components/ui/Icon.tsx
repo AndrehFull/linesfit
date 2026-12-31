@@ -69,20 +69,18 @@ export function Icon({ name, size = 20, ...rest }: { name: IconName; size?: numb
   );
 }
 
-/** Símbolo da marca: três linhas ascendentes (dados reais). */
+/** Símbolo da marca: halter feito de linhas, subindo. O mesmo desenho está em scripts/gen-icons.mjs. */
 export function BrandMark({ size = 28, className }: { size?: number; className?: string }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} className={className} aria-hidden="true" focusable="false">
       <defs>
-        <linearGradient id="lf-g" x1="0" y1="1" x2="1" y2="0">
+        <linearGradient id="lf-g" gradientUnits="userSpaceOnUse" x1="5" y1="16" x2="27" y2="16">
           <stop offset="0" stopColor="#8B7CFF" />
-          <stop offset="1" stopColor="#3DE0FF" />
+          <stop offset="1" stopColor="#4FDCFF" />
         </linearGradient>
       </defs>
-      <rect x="1" y="1" width="30" height="30" rx="9" fill="#0A1222" stroke="rgba(61,224,255,.35)" />
-      <path d="M6 22c4 0 5-5 9-5s4 3 11-8" fill="none" stroke="url(#lf-g)" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M6 26c4 0 6-3 10-3s5 1 10-4" fill="none" stroke="#3DE0FF" strokeOpacity=".45" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="26" cy="9" r="2.2" fill="#3DE0FF" />
+      <rect width="32" height="32" rx="8" fill="#0B1220" />
+      <path transform="rotate(-45 16 16)" d="M5 13.6v4.8M9.7 9.8v12.4M22.3 9.8v12.4M27 13.6v4.8M9.7 16h12.6" fill="none" stroke="url(#lf-g)" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }

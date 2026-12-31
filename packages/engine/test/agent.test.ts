@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { COACH_PROMPT_VERSION, createMockLlm, MOCK_THROW, runCoachAgent, toolDefinitions } from '../src/index.js';
+import { applyProposalToPlan, COACH_PROMPT_VERSION, createMockLlm, MOCK_THROW, runCoachAgent, toolDefinitions } from '../src/index.js';
 import { coachContext, recordingTools } from './fixtures.js';
 
 const call = (name: string, args: unknown, id = `c-${name}`) => ({ toolCalls: [{ id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }] });
 
 describe('toolDefinitions', () => {
-  it('12 ferramentas com JSON Schema', () => {
+  it('13 ferramentas com JSON Schema', () => {
     const defs = toolDefinitions();
     expect(defs.map((d) => d.name).sort()).toEqual([
-      'create_proposal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'save_memory_note', 'search_history',
+      'create_proposal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'save_memory_note', 'search_exercises', 'search_history',
     ]);
     for (const d of defs) {
       expect(d.parameters.type).toBe('object');
@@ -31,7 +31,7 @@ describe('runCoachAgent com LLM', () => {
     expect(r.model).toBe('mock-model');
     expect(r.provider).toBe('mock');
     expect(r.promptVersion).toBe(COACH_PROMPT_VERSION);
-    expect(COACH_PROMPT_VERSION).toBe('coach-v5');
+    expect(COACH_PROMPT_VERSION).toBe('coach-v6');
     // segunda chamada recebeu o resultado da ferramenta
     const second = llm.calls[1]!.messages;
     const toolMsg = second.find((m) => m.role === 'tool')!;
@@ -40,7 +40,7 @@ describe('runCoachAgent com LLM', () => {
     // system prompt + contexto + ferramentas
     expect(String(llm.calls[0]!.messages[0]!.content)).toMatch(/personal trainer/);
     expect(String(llm.calls[0]!.messages[1]!.content)).toMatch(/"goal":"hypertrophy"/);
-    expect(llm.calls[0]!.options.tools).toHaveLength(12);
+    expect(llm.calls[0]!.options.tools).toHaveLength(13);
     expect(llm.calls[0]!.messages.at(-1)).toEqual({ role: 'user', content: 'como está meu supino?' });
   });
 
@@ -83,6 +83,27 @@ describe('runCoachAgent com LLM', () => {
     expect(msgs[0]).toMatch(/não existe no catálogo/);
     expect(msgs[1]).toMatch(/não corresponde/);
     expect(msgs[2]).toMatch(/inválidos/);
+  });
+
+  it('acha o leg press 180 e propõe incluir no plano', async () => {
+    const ctx = coachContext({ userText: 'adiciona leg press 180' });
+    const day = ctx.activePlan!.content.days[0]!;
+    const add = (exerciseId: string, dayKey = day.key) => ({ kind: 'other', title: 'Incluir Leg press 180°', rationale: 'Pedido seu', evidence: ['pedido no chat'], payload: { type: 'add_exercise', dayKey, exerciseId, sets: 3 } });
+    const llm = createMockLlm([
+      call('search_exercises', { query: 'leg press 180' }, 's1'), call('search_exercises', { query: 'agachamento voador lunar' }, 's2'),
+      call('create_proposal', add(day.exercises[0]!.exerciseId), 'p1'), call('create_proposal', add('horizontal-leg-press', 'Z'), 'p2'),
+      call('create_proposal', add('horizontal-leg-press'), 'p3'), { content: 'Deixei a proposta.' },
+    ]);
+    const tools = recordingTools();
+    const r = await runCoachAgent({ context: ctx, tools, llm, maxSteps: 7 });
+    expect(r.toolCalls.map((t) => t.ok)).toEqual([true, true, false, false, true]);
+    const found = llm.calls[5]!.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(String(m.content)));
+    expect(found[0].exercises[0]).toMatchObject({ exerciseId: 'horizontal-leg-press' });
+    expect(found[1]).toMatchObject({ approximate: true });
+    expect(found[1].exercises.length).toBeGreaterThan(0);
+    const next = applyProposalToPlan(ctx.activePlan!.content, tools.proposals[0]!.payload, ctx.interview);
+    expect(next.days[0]!.exercises.at(-1)).toMatchObject({ exerciseId: 'horizontal-leg-press', name: 'Leg press 180° (horizontal)', sets: 3 });
+    expect(next.days[0]!.exercises).toHaveLength(day.exercises.length + 1);
   });
 
   it('proposta duplicada na mesma execução é rejeitada', async () => {

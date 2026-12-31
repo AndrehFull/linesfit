@@ -1,15 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  trainingPlanContentSchema, type CompleteWorkoutRequest, type LogSetRequest, type Workout, type WorkoutSet, type WorkoutSummary,
+  interviewSchema, trainingPlanContentSchema, type CompleteWorkoutRequest, type LogSetRequest, type StartWorkoutRequest, type Workout, type WorkoutSet, type WorkoutSummary,
 } from '@linesfit/contracts';
-import { adjustDayForCheckIn } from '@linesfit/engine';
+import { adjustDayForCheckIn, homeVersion } from '@linesfit/engine';
 import { and, count, eq, inArray, sql, workoutSets, workouts, type Database } from '@linesfit/database';
 import { isUniqueViolation } from '../common/errors.js';
 import type { AuthUser } from '../common/types.js';
 import { CoachEventsService } from '../coach/coach-events.service.js';
 import { InjectDb } from '../database/database.module.js';
 import { parsePlannedExercises, toWorkout, toWorkoutSet, toWorkoutSummary } from '../domain/mappers.js';
-import { activePlanRow, findCheckInByDate, findWorkoutRow, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
+import { activePlanRow, findCheckInByDate, findWorkoutRow, latestInterview, loadWorkout, loadWorkouts, owned, workoutRows } from '../domain/queries.js';
 import { localDate } from '../common/time.js';
 import { EngineGateway } from '../engine/engine.gateway.js';
 
@@ -28,11 +28,11 @@ export class WorkoutsService {
    * (já ajustados pelo check-in de hoje, se houver — mesma lógica do GET /today).
    * Se já houver treino em andamento do mesmo dia/plano, devolve-o (idempotente).
    */
-  async start(user: AuthUser, dayKey: string): Promise<{ workout: Workout; created: boolean }> {
+  async start(user: AuthUser, dayKey: string, at?: StartWorkoutRequest['at']): Promise<{ workout: Workout; created: boolean }> {
     const plan = await activePlanRow(this.db, user, 'training');
     if (!plan) throw new ConflictException('Você ainda não tem um plano de treino ativo.');
     const content = trainingPlanContentSchema.parse(plan.content);
-    const day = content.days.find((d) => d.key === dayKey);
+    let day = content.days.find((d) => d.key === dayKey);
     if (!day) throw new BadRequestException(`O dia "${dayKey}" não existe no plano ativo.`);
 
     const existing = await this.inProgress(user);
@@ -43,6 +43,11 @@ export class WorkoutsService {
       throw new ConflictException('Já existe um treino em andamento. Conclua-o antes de iniciar outro.');
     }
 
+    if (at) {
+      const interview = await latestInterview(this.db, user);
+      if (!interview) throw new ConflictException('Complete a entrevista antes de treinar.');
+      day = homeVersion(day, at, interviewSchema.parse(interview.responses));
+    }
     const checkIn = await findCheckInByDate(this.db, user, localDate(user.timezone));
     const adjusted = adjustDayForCheckIn(day, checkIn).day;
     try {

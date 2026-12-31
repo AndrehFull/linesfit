@@ -43,7 +43,7 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 1. API monta `CoachContext` (perfil, plano ativo, sinais de status, alertas, notas de memória, últimas mensagens, resumo do dia).
 2. `runCoachAgent({ trigger, context, tools, llm, maxSteps: 6 })`.
 3. O LLM pode chamar ferramentas (tool calling, convertido pelo client de cada provedor):
-   - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_check_ins`, `get_active_plan`, `get_metrics`;
+   - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_check_ins`, `search_exercises`, `get_active_plan`, `get_metrics`;
    - escrita: `save_memory_note`, `create_proposal`, `flag_safety`.
 4. Antes do LLM, `screenUserText` (engine) detecta sinais de risco (dor aguda, sintomas cardíacos, transtorno alimentar, autolesão). Severidade `urgent`/`blocking` → resposta de segurança fixa, flag salva, sem prescrição.
 5. Saída validada com zod; mensagens salvas em `coach_messages`; uso salvo em `ai_usage_log`.

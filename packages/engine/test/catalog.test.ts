@@ -45,6 +45,16 @@ describe('catálogo de exercícios', () => {
     expect(searchExercises('xyzxyz')).toEqual([]);
   });
 
+  it('acha pelos nomes usados na academia, com nomes únicos', () => {
+    const first: Record<string, string> = {
+      'leg press 180': 'horizontal-leg-press', 'leg press 180°': 'horizontal-leg-press', 'leg 45': 'leg-press', 'peck deck': 'pec-deck', voador: 'pec-deck', 'cadeira abdutora': 'hip-abduction-machine',
+      'cadeira adutora': 'hip-adduction-machine', 'triceps corda': 'rope-triceps-pushdown', stiff: 'stiff-leg-deadlift', 'supino smith': 'smith-bench-press', 'remada cavalinho': 't-bar-row',
+      'banco scott': 'preacher-curl', 'desenvolvimento arnold': 'arnold-press', 'terra sumo': 'sumo-deadlift', passada: 'walking-lunge',
+    };
+    for (const [q, id] of Object.entries(first)) expect(searchExercises(q)[0]?.id, q).toBe(id);
+    expect(new Set(EXERCISES.map((e) => e.name)).size).toBe(EXERCISES.length);
+  });
+
   it('alternativas: mesmo músculo, equipamento compatível, sem evitados, preferindo outras articulações', () => {
     const iv = interview({ equipment: 'home_dumbbells', avoidedExercises: ['Flexão de braço'] });
     const alts = alternativesFor('barbell-bench-press', iv);

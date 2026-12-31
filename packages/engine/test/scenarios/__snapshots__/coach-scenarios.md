@@ -1,7 +1,7 @@
 # LinesFit — saídas do coach por cenário (modo offline)
 
 Gerado por `test/scenarios/scenarios.test.ts`. Revise as mudanças de texto e atualize com `npx vitest run -u`.
-Data fixa dos cenários: 2026-12-20 20:00 (America/Sao_Paulo). Prompt: coach-v5.
+Data fixa dos cenários: 2026-12-20 20:00 (America/Sao_Paulo). Prompt: coach-v6.
 
 ## S01 — Iniciante progredindo bem
 
@@ -100,7 +100,7 @@ Intermediário, Upper/Lower 4x, 5 semanas. Supino e agachamento sem evoluir há 
 - Rosca direta com barra: 24 kg × 15 (última: 24 kg × 15, 15, 14) — Repita 24 kg e busque 15 reps em todas as séries (faixa 10–15).
 - Tríceps na polia: 26 kg × 12 (última: 26 kg × 12, 11) — Repita 26 kg e busque 12 reps em todas as séries (faixa 10–15).
 
-**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 13.5/11, quads 12/14, hamstrings 18/11, calves 6/8; recovering: —; focus: —; idle: —
+**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 12/11, quads 12/14, hamstrings 18/11, calves 6/8; recovering: —; focus: —; idle: —
 
 **Metas** — ativas: 2979 kcal / 144 g prot; recalculadas agora: 3166 kcal / 145 g prot (TDEE 2878, adaptive)
 
@@ -135,10 +135,10 @@ Intermediário, Upper/Lower 4x, 5 semanas. Supino e agachamento sem evoluir há 
 > - Sem evolução em Supino reto com barra há 20 dias: melhor marca ainda é 62,5 kg × 8, 7, 6 (30/11).
 > 
 > **Próximo passo**
-> Deixei 2 propostas para você aprovar em Propostas: **Trocar Remada curvada com barra por Remada com halteres apoiada no banco no Superior A** e **Trocar Agachamento livre com barra por Agachamento goblet no Inferior A**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Trocar Remada curvada com barra por Puxada aberta na polia no Superior A** e **Trocar Agachamento livre com barra por Agachamento goblet no Inferior A**. Nada muda sem o seu ok.
 
-- **Proposta** `swap_exercise` Trocar Remada curvada com barra por Remada com halteres apoiada no banco no Superior A — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"barbell-row","toExerciseId":"chest-supported-dumbbell-row"}`
-  - Sem evolução em Remada curvada com barra há 3 semanas: melhor marca ainda é 55 kg × 9, 8, 7 (23/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Remada com halteres apoiada no banco com carga moderada (RPE ~7).
+- **Proposta** `swap_exercise` Trocar Remada curvada com barra por Puxada aberta na polia no Superior A — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"barbell-row","toExerciseId":"wide-grip-lat-pulldown"}`
+  - Sem evolução em Remada curvada com barra há 3 semanas: melhor marca ainda é 55 kg × 9, 8, 7 (23/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Puxada aberta na polia com carga moderada (RPE ~7).
   - evidência: Últimas sessões: 55 kg × 9, 8, 8 (30/11) · 55 kg × 9, 8, 7 (07/12) · 55 kg × 9, 8, 8 (14/12) · Recorde: 55 kg × 9, 8, 7 em 23/11 (e1RM 71,5 kg)
 - **Proposta** `swap_exercise` Trocar Agachamento livre com barra por Agachamento goblet no Inferior A — `{"type":"swap_exercise","dayKey":"B","fromExerciseId":"barbell-back-squat","toExerciseId":"goblet-squat"}`
   - Sem evolução em Agachamento livre com barra há 3 semanas: melhor marca ainda é 80 kg × 9, 8, 7 (24/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Agachamento goblet com carga moderada (RPE ~7).
@@ -151,13 +151,13 @@ Intermediário, Upper/Lower 4x, 5 semanas. Supino e agachamento sem evoluir há 
 > - Sem evolução em Agachamento livre com barra há 3 semanas: melhor marca ainda é 80 kg × 9, 8, 7 (24/11).
 > - Sem evolução em Supino reto com barra há 20 dias: melhor marca ainda é 62,5 kg × 8, 7, 6 (30/11).
 > 
-> Deixei 2 propostas para você aprovar em Propostas: **Trocar Remada curvada com barra por Remada com halteres apoiada no banco no Superior A** e **Trocar Agachamento livre com barra por Agachamento goblet no Inferior A**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Trocar Remada curvada com barra por Puxada aberta na polia no Superior A** e **Trocar Agachamento livre com barra por Agachamento goblet no Inferior A**. Nada muda sem o seu ok.
 
 ### user_message — “Travei no supino, não sai do lugar. O que faço?”
 
 > Confirmo nos seus dados: sem evolução em Supino reto com barra há 20 dias: melhor marca ainda é 62,5 kg × 8, 7, 6 (30/11).
 > 
-> Deixei 2 propostas para você aprovar em Propostas: **Trocar Supino reto com barra por Supino inclinado com halteres no Superior A** e **Trocar Remada curvada com barra por Remada com halteres apoiada no banco no Superior A**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Trocar Supino reto com barra por Supino inclinado com halteres no Superior A** e **Trocar Remada curvada com barra por Puxada aberta na polia no Superior A**. Nada muda sem o seu ok.
 
 - **Proposta** `swap_exercise` Trocar Supino reto com barra por Supino inclinado com halteres no Superior A — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"barbell-bench-press","toExerciseId":"incline-dumbbell-press"}`
   - Sem evolução em Supino reto com barra há 20 dias: melhor marca ainda é 62,5 kg × 8, 7, 6 (30/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Supino inclinado com halteres com carga moderada (RPE ~7).
@@ -180,7 +180,7 @@ Intermediário, 4x/sem. Nas últimas 2 semanas treina até a falha (RPE 9–10 c
 
 - `stagnation` Sem evolução em Elevação pélvica com halter há 3 semanas: melhor marca ainda é 42 kg × 8, 8, 7 (27/11). — Últimas sessões: 42 kg × 8, 7, 7 (04/12) · 42 kg × 8, 8, 7 (11/12) · 42 kg × 8, 8, 7 (18/12) · Recorde: 42 kg × 8, 8, 7 em 27/11 (e1RM 53,2 kg)
 - `stagnation` Sem evolução em Terra romeno com halteres há 3 semanas: melhor marca ainda é 42 kg × 9, 8, 7 (27/11). — Últimas sessões: 42 kg × 9, 8, 7 (04/12) · 42 kg × 8, 7, 7 (11/12) · 42 kg × 8, 7, 6 (18/12) · Recorde: 42 kg × 9, 8, 7 em 27/11 (e1RM 54,6 kg)
-- `stagnation` Sem evolução em Agachamento goblet há 3 semanas: melhor marca ainda é 28 kg × 7, 7, 6 (27/11). — Últimas sessões: 28 kg × 7, 7, 6 (04/12) · 28 kg × 7, 7, 6 (11/12) · 28 kg × 7, 6, 6 (18/12) · Recorde: 28 kg × 7, 7, 6 em 27/11 (e1RM 34,5 kg)
+- `stagnation` Sem evolução em Tríceps francês com halter há 3 semanas: melhor marca ainda é 16 kg × 14, 13 (26/11). — Últimas sessões: 16 kg × 14, 13 (03/12) · 16 kg × 14, 13 (10/12) · 16 kg × 13, 13 (17/12) · Recorde: 16 kg × 14, 13 em 26/11 (e1RM 22,4 kg)
 - `high_effort` Treinos no limite (RPE ~9–10) há 2 semanas seguidas. — RPE médio das séries: 9 na semana passada → 10 nesta semana · Sono médio 2/5 nos últimos 7 dias
 - `weight_off_target` Peso parado, mas o objetivo pede ganho. — Últimas 3 semanas: 80,2 → 80 kg (−0,1%/sem) · Alvo para hipertrofia: +0,1% a +0,35% por semana
 
@@ -194,7 +194,7 @@ Intermediário, 4x/sem. Nas últimas 2 semanas treina até a falha (RPE 9–10 c
 - Rosca direta com barra: 24 kg × 13 (última: 24 kg × 14, 13, 12) — Repita 24 kg e busque 13 reps em todas as séries (faixa 10–15).
 - Tríceps na polia: 24 kg × 14 (última: 24 kg × 14, 13) — Repita 24 kg e busque 14 reps em todas as séries (faixa 10–15).
 
-**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 13.5/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
+**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 7/8, glutes 12/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
 
 **Metas** — ativas: 2979 kcal / 144 g prot; recalculadas agora: 3306 kcal / 144 g prot (TDEE 3006, adaptive)
 
@@ -279,7 +279,7 @@ Plano de 4 dias, mas nas últimas 3 semanas faz só 1–2 treinos por semana (ro
 - Rosca direta com barra: 22 kg × 12 (última: 24 kg × 12, 12, 11) — 19 dias sem este exercício: recomece ~10% mais leve (22 kg em vez de 24 kg), parando 2–3 reps antes da falha. Em 2–3 sessões você volta ao nível anterior.
 - Tríceps na polia: 22 kg × 12 (última: 24 kg × 12, 12) — 19 dias sem este exercício: recomece ~10% mais leve (22 kg em vez de 24 kg), parando 2–3 reps antes da falha. Em 2–3 sessões você volta ao nível anterior.
 
-**Músculos** — trained: glutes 7.5/11, hamstrings 7.5/11; recovering: —; focus: —; idle: chest 0/14, back 1.5/14, shoulders 0/13, biceps 0/10, triceps 0/10, forearms 0/6, core 3.5/8, quads 6/14, calves 3/8
+**Músculos** — trained: hamstrings 7.5/11; recovering: —; focus: —; idle: chest 0/14, back 1.5/14, shoulders 0/13, biceps 0/10, triceps 0/10, forearms 0/6, core 2/8, glutes 6/11, quads 6/14, calves 3/8
 
 **Metas** — ativas: 2979 kcal / 144 g prot; recalculadas agora: 2986 kcal / 145 g prot (TDEE 2715, formula)
 
@@ -357,7 +357,7 @@ Intermediário, Upper/Lower 4x. Relatou dor no ombro em 3 check-ins nos últimos
 - Rosca direta com barra: 24 kg × 14 (última: 24 kg × 14, 13, 13) — Repita 24 kg e busque 14 reps em todas as séries (faixa 10–15).
 - Tríceps na polia: 24 kg × 14 (última: 24 kg × 13, 13) — Repita 24 kg e busque 14 reps em todas as séries (faixa 10–15).
 
-**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 13.5/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
+**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 7/8, glutes 12/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
 
 **Metas** — ativas: 2979 kcal / 144 g prot; recalculadas agora: 2969 kcal / 145 g prot (TDEE 2699, adaptive)
 
@@ -376,10 +376,10 @@ Intermediário, Upper/Lower 4x. Relatou dor no ombro em 3 check-ins nos últimos
 
 > Check-in ótimo (sono 4/5, energia 4/5): bom dia para buscar as cargas sugeridas.
 > 
-> Deixei uma proposta para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco**. Nada muda sem o seu ok.
+> Deixei uma proposta para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada cavalinho**. Nada muda sem o seu ok.
 
-- **Proposta** `swap_exercise` Trocar Puxada frontal na polia por Remada com halteres apoiada no banco — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"lat-pulldown","toExerciseId":"chest-supported-dumbbell-row"}`
-  - Dor no ombro relatada 3 vezes em 14 dias (09/12, 14/12, 18/12). Remada com halteres apoiada no banco trabalha o mesmo músculo sem carregar o ombro. Se a dor continuar mesmo com a troca, procure um médico ou fisioterapeuta.
+- **Proposta** `swap_exercise` Trocar Puxada frontal na polia por Remada cavalinho — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"lat-pulldown","toExerciseId":"t-bar-row"}`
+  - Dor no ombro relatada 3 vezes em 14 dias (09/12, 14/12, 18/12). Remada cavalinho trabalha o mesmo músculo sem carregar o ombro. Se a dor continuar mesmo com a troca, procure um médico ou fisioterapeuta.
   - evidência: Check-ins com dor: 09/12, 14/12, 18/12 · Exercícios do plano que carregam a região: Supino reto com barra, Desenvolvimento militar com barra, Puxada frontal na polia, Crucifixo no cross-over, Supino inclinado com barra, Desenvolvimento com halteres
 
 ### weekly_review
@@ -397,7 +397,7 @@ Intermediário, Upper/Lower 4x. Relatou dor no ombro em 3 check-ins nos últimos
 > - Sem evolução em Cadeira flexora há 3 semanas: melhor marca ainda é 36 kg × 12, 11, 11 (27/11).
 > 
 > **Próximo passo**
-> Deixei 2 propostas para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco** e **Trocar Tríceps francês com halter por Tríceps testa com barra**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada cavalinho** e **Trocar Tríceps francês com halter por Tríceps testa com barra**. Nada muda sem o seu ok.
 > Para Supino reto com barra, Desenvolvimento militar com barra, Crucifixo no cross-over não há variação que poupe o ombro: use uma carga que não doa (dor no máximo 3/10, durante e no dia seguinte) e amplitude confortável.
 
 - **Proposta** `swap_exercise` Trocar Tríceps francês com halter por Tríceps testa com barra — `{"type":"swap_exercise","dayKey":"C","fromExerciseId":"overhead-dumbbell-extension","toExerciseId":"skull-crusher"}`
@@ -411,14 +411,14 @@ Intermediário, Upper/Lower 4x. Relatou dor no ombro em 3 check-ins nos últimos
 > - Sem evolução em Tríceps na polia há 3 semanas: melhor marca ainda é 24 kg × 14, 13 (23/11).
 > - Sem evolução em Cadeira flexora há 3 semanas: melhor marca ainda é 36 kg × 12, 11, 11 (27/11).
 > 
-> Deixei 2 propostas para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco** e **Trocar Tríceps francês com halter por Tríceps testa com barra**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada cavalinho** e **Trocar Tríceps francês com halter por Tríceps testa com barra**. Nada muda sem o seu ok.
 > Para Supino reto com barra, Desenvolvimento militar com barra, Crucifixo no cross-over não há variação que poupe o ombro: use uma carga que não doa (dor no máximo 3/10, durante e no dia seguinte) e amplitude confortável.
 
 ### user_message — “Meu ombro doeu de novo no supino hoje”
 
 > Entendi a dor no ombro. Hoje, evite os exercícios que carregam o ombro e fique só no que não dói (no máximo 3/10, durante e no dia seguinte). Marque a dor no check-in que eu ajusto o treino do dia. Dor no ombro relatada 3 vezes em 14 dias (09/12, 14/12, 18/12). Se persistir por mais de alguns dias, piorar ou inchar, procure um médico ou fisioterapeuta.
 > 
-> Deixei uma proposta para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco**. Nada muda sem o seu ok.
+> Deixei uma proposta para você aprovar em Propostas: **Trocar Puxada frontal na polia por Remada cavalinho**. Nada muda sem o seu ok.
 > 
 > Para Supino reto com barra, Desenvolvimento militar com barra, Crucifixo no cross-over não há variação que poupe o ombro: use uma carga que não doa (dor no máximo 3/10, durante e no dia seguinte) e amplitude confortável.
 
@@ -536,7 +536,7 @@ Homem, 70 kg, hipertrofia. Ganhando ~0,75%/sem há 5 semanas (alvo 0,1–0,35%),
 - Rosca direta com barra: 22 kg × 12 (última: 22 kg × 12, 11, 11) — Repita 22 kg e busque 12 reps em todas as séries (faixa 10–15).
 - Tríceps na polia: 22 kg × 12 (última: 22 kg × 12, 11) — Repita 22 kg e busque 12 reps em todas as séries (faixa 10–15).
 
-**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 13.5/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
+**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 7/8, glutes 12/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
 
 **Metas** — ativas: 2828 kcal / 126 g prot; recalculadas agora: 2525 kcal / 131 g prot (TDEE 2295, adaptive)
 
@@ -570,13 +570,13 @@ Homem, 70 kg, hipertrofia. Ganhando ~0,75%/sem há 5 semanas (alvo 0,1–0,35%),
 > - Sem evolução em Rosca alternada com halteres há 3 semanas: melhor marca ainda é 9 kg × 11, 10, 9 (26/11).
 > 
 > **Próximo passo**
-> Deixei 2 propostas para você aprovar em Propostas: **Reduzir a meta para 2678 kcal/dia** e **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco no Superior A**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Reduzir a meta para 2678 kcal/dia** e **Trocar Puxada frontal na polia por Remada cavalinho no Superior A**. Nada muda sem o seu ok.
 
 - **Proposta** `nutrition_target` Reduzir a meta para 2678 kcal/dia — `{"type":"nutrition_target","energyKcal":2678,"proteinGrams":126}`
   - O peso está subindo mais rápido que o ideal (o excesso tende a virar gordura): +0,7%/semana, alvo +0,1% a +0,35%. Ajuste de −150 kcal/dia (2828 → 2678), mantendo 126 g de proteína. Reavaliamos em 2 semanas.
   - evidência: Últimas 3 semanas: 71,2 → 72,5 kg (+0,7%/sem) · Alvo para hipertrofia: +0,1% a +0,35% por semana
-- **Proposta** `swap_exercise` Trocar Puxada frontal na polia por Remada com halteres apoiada no banco no Superior A — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"lat-pulldown","toExerciseId":"chest-supported-dumbbell-row"}`
-  - Sem evolução em Puxada frontal na polia há 3 semanas: melhor marca ainda é 45 kg × 8, 7, 7 (23/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Remada com halteres apoiada no banco com carga moderada (RPE ~7).
+- **Proposta** `swap_exercise` Trocar Puxada frontal na polia por Remada cavalinho no Superior A — `{"type":"swap_exercise","dayKey":"A","fromExerciseId":"lat-pulldown","toExerciseId":"t-bar-row"}`
+  - Sem evolução em Puxada frontal na polia há 3 semanas: melhor marca ainda é 45 kg × 8, 7, 7 (23/11). Trocar a variação por 4–6 semanas costuma destravar a progressão do mesmo músculo. Comece no Remada cavalinho com carga moderada (RPE ~7).
   - evidência: Últimas sessões: 45 kg × 8, 7, 6 (30/11) · 45 kg × 8, 8, 7 (07/12) · 45 kg × 8, 8, 7 (14/12) · Recorde: 45 kg × 8, 7, 7 em 23/11 (e1RM 57 kg)
 
 ### alert
@@ -586,7 +586,7 @@ Homem, 70 kg, hipertrofia. Ganhando ~0,75%/sem há 5 semanas (alvo 0,1–0,35%),
 > - Sem evolução em Puxada frontal na polia há 3 semanas: melhor marca ainda é 45 kg × 8, 7, 7 (23/11).
 > - Sem evolução em Rosca alternada com halteres há 3 semanas: melhor marca ainda é 9 kg × 11, 10, 9 (26/11).
 > 
-> Deixei 2 propostas para você aprovar em Propostas: **Reduzir a meta para 2678 kcal/dia** e **Trocar Puxada frontal na polia por Remada com halteres apoiada no banco no Superior A**. Nada muda sem o seu ok.
+> Deixei 2 propostas para você aprovar em Propostas: **Reduzir a meta para 2678 kcal/dia** e **Trocar Puxada frontal na polia por Remada cavalinho no Superior A**. Nada muda sem o seu ok.
 
 ### user_message — “Estou ganhando peso rápido, é normal?”
 
@@ -622,7 +622,7 @@ Intermediário, 4x/sem, 6 semanas e 2 dias no mesmo plano, progredindo bem.
 - Panturrilha em pé na máquina: 72 kg × 12 (última: 72 kg × 13, 12, 11) — Repita 72 kg e busque 12 reps em todas as séries (faixa 10–15).
 - Prancha: sem carga × 26 (última: peso corporal × 25, 25) — Peso corporal: busque 26 reps por série (+1 por sessão até 45).
 
-**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 8.5/8, glutes 13.5/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
+**Músculos** — trained: chest 12/14, back 15/14, shoulders 13/13, biceps 12/10, triceps 10/10, forearms 9/6, core 7/8, glutes 12/11, quads 12/14, hamstrings 16.5/11, calves 6/8; recovering: —; focus: —; idle: —
 
 **Metas** — ativas: 2979 kcal / 144 g prot; recalculadas agora: 3160 kcal / 146 g prot (TDEE 2873, adaptive)
 

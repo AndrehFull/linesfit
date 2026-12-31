@@ -1,8 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { CheckInRequest, StatusSignal, Today } from '@linesfit/contracts';
+import type { CheckInRequest, StartWorkoutRequest, StatusSignal, Today } from '@linesfit/contracts';
 import { revalidateSoon, useApi, useMutation } from '@/lib/api/hooks';
 import { formatKg, formatLongDate, formatRelative, formatRepRange, formatNumber } from '@/lib/format';
 import { MUSCLE_LABEL, STATUS_AREA_LABEL, STATUS_LEVEL_LABEL, PAIN_LABEL } from '@/lib/labels';
@@ -87,7 +88,8 @@ function WorkoutCard({ today }: { today: Today }) {
   const router = useRouter();
   const toast = useToast();
   const nw = today.nextWorkout;
-  const start = useMutation((api, dayKey: string) => api.startWorkout({ dayKey }), {
+  const [home, setHome] = useState(false);
+  const start = useMutation((api, body: StartWorkoutRequest) => api.startWorkout(body), {
     invalidate: ['today', 'workouts'],
     onSuccess: (w) => router.push(`/treino/${w.id}`),
   });
@@ -101,6 +103,7 @@ function WorkoutCard({ today }: { today: Today }) {
     );
   }
   const { day } = nw;
+  const go = (at?: StartWorkoutRequest['at']) => void start.run({ dayKey: day.key, ...(at ? { at } : {}) }).catch((e) => toast.show(friendlyError(e), 'error'));
   const totalSets = day.exercises.reduce((a, e) => a + e.sets, 0);
   const estMin = Math.round(day.exercises.reduce((a, e) => a + e.sets * (40 + e.restSeconds), 0) / 60);
   const sugg = new Map(nw.suggestions.map((s) => [s.exerciseId, s]));
@@ -145,10 +148,18 @@ function WorkoutCard({ today }: { today: Today }) {
         ) : nw.inProgressWorkoutId ? (
           <ButtonLink href={`/treino/${nw.inProgressWorkoutId}`} variant="primary" size="lg" block icon="play">Continuar treino</ButtonLink>
         ) : (
-          <Button variant="primary" size="lg" block icon="play" loading={start.pending}
-            onClick={() => start.run(day.key).catch((e) => toast.show(friendlyError(e), 'error'))}>
-            Iniciar treino {day.key}
-          </Button>
+          <div className="stack" style={{ gap: 'var(--s-2)' }}>
+            <Button variant="primary" size="lg" block icon="play" loading={start.pending} onClick={() => go()}>Iniciar treino {day.key}</Button>
+            {home ? (
+              <>
+                <p className="small muted">O que você tem em casa? Vale só para hoje e fica no histórico.</p>
+                <div className="row">
+                  <Button variant="secondary" block disabled={start.pending} onClick={() => go('home_dumbbells')}>Halteres</Button>
+                  <Button variant="secondary" block disabled={start.pending} onClick={() => go('bodyweight')}>Só o corpo</Button>
+                </div>
+              </>
+            ) : <Button variant="ghost" block onClick={() => setHome(true)}>Treinar em casa hoje</Button>}
+          </div>
         )}
       </div>
     </Card>

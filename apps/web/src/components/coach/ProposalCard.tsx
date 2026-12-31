@@ -16,7 +16,9 @@ export function describePayload(p: ProposalPayload, names: ExerciseNames = {}): 
   const n = (id: string) => names[id] ?? prettyId(id);
   switch (p.type) {
     case 'swap_exercise': return `Treino ${p.dayKey}: ${n(p.fromExerciseId)} → ${n(p.toExerciseId)}`;
+    case 'add_exercise': return `Treino ${p.dayKey}: + ${n(p.exerciseId)}, ${p.sets} séries`;
     case 'adjust_volume': return `Treino ${p.dayKey}: ${n(p.exerciseId)} com ${p.sets} séries`;
+    case 'today_workout': return p.exercises.map((e) => `${n(e.exerciseId)} ${e.sets}×`).join(' · ');
     case 'deload': return '1 semana com −40% de séries e −10% de carga';
     case 'new_block': return 'Gerar um novo bloco de treino';
     case 'reduce_days': return `Plano com ${p.daysPerWeek} dias por semana`;
@@ -80,7 +82,7 @@ export function ProposalCard({ proposal, onAccept, onReject, names, compact }: {
       {pending ? (
         <div className="proposal__actions">
           <Button variant="secondary" onClick={() => act('reject')} loading={busy === 'reject'} disabled={busy !== null}>Recusar</Button>
-          <Button variant="primary" icon="check" onClick={() => act('accept')} loading={busy === 'accept'} disabled={busy !== null}>Aceitar</Button>
+          <Button variant="primary" icon={proposal.payload.type === 'today_workout' ? 'play' : 'check'} onClick={() => act('accept')} loading={busy === 'accept'} disabled={busy !== null}>{proposal.payload.type === 'today_workout' ? 'Iniciar treino' : 'Aceitar'}</Button>
         </div>
       ) : null}
     </article>
