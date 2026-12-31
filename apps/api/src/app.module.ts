@@ -4,6 +4,8 @@ import { AccountModule } from './account/account.module.js';
 import { ActivitiesModule } from './activities/activities.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { BodyModule } from './body/body.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { CheckInsModule } from './checkins/checkins.module.js';
 import { CoachModule } from './coach/coach.module.js';
 import { ConfigModule } from './config/config.module.js';
@@ -28,7 +30,7 @@ const schedulerEnabled = process.env.SCHEDULER_ENABLED
 
 @Module({
   imports: [
-    ConfigModule, DatabaseModule, AiModule, EngineModule, HistoryModule, AuthModule, PlansModule, ActivitiesModule,
+    ConfigModule, DatabaseModule, AiModule, EngineModule, HistoryModule, AuthModule, PlansModule, ActivitiesModule, StorageModule, BodyModule,
     ProfileModule, ExercisesModule, WorkoutsModule, ProgressModule, CheckInsModule,
     NutritionModule, CoachModule, AccountModule, TodayModule, SchedulerModule, SystemModule,
     // Sem ScheduleModule os @Cron ficam inertes (SchedulerService.tick continua chamável).

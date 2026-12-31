@@ -1,3 +1,4 @@
+import { timelineDaySchema, bodyScanSchema, createBodyScanRequestSchema } from '@linesfit/contracts';
 import {
   API_ROUTES, analyzeMealRequestSchema, apiErrorSchema, bodyInsightsSchema, checkInRequestSchema, checkInSchema,
   coachMessageSchema, coachNoteSchema, coachProposalSchema, completeWorkoutRequestSchema, consentRequestSchema, consentSchema, consentStateSchema,
@@ -153,6 +154,10 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     notes: () => call('notes', coachNoteSchema.array()),
     deleteNote: (id) => callVoid('deleteNote', { params: { id } }),
     weeklyReview: () => call('weeklyReview', sendCoachMessageResponseSchema, { body: {} }),
+    timeline: () => call('timeline', timelineDaySchema.array()),
+    createBodyScan: (b) => call('createBodyScan', bodyScanSchema, { body: createBodyScanRequestSchema.parse(b) }),
+    listBodyScans: () => call('listBodyScans', bodyScanSchema.array()),
+    deleteBodyScan: (id) => callVoid('deleteBodyScan', { params: { id } }),
     export: () => call('export', exportSchema),
     deleteAccount: () => callVoid('deleteAccount'),
     updateMe: (b) => call('updateMe', meSchema, { body: updateMeRequestSchema.parse(b) }),

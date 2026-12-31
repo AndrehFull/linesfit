@@ -1,5 +1,5 @@
 import { Controller, Get, Module } from '@nestjs/common';
-import type { BodyInsights, StatusSignal, Today } from '@linesfit/contracts';
+import type { TimelineDay, BodyInsights, StatusSignal, Today } from '@linesfit/contracts';
 import { CurrentUser } from '../auth/decorators.js';
 import { CoachModule } from '../coach/coach.module.js';
 import type { AuthUser } from '../common/types.js';
@@ -22,6 +22,12 @@ export class TodayController {
   }
 
   /** Holograma: músculos, linhas de métricas e snapshots corporais. 409 sem entrevista. */
+  /** Um item por dia: fotos, peso, medidas de fita e marcos. */
+  @Get('insights/timeline')
+  timeline(@CurrentUser() user: AuthUser): Promise<TimelineDay[]> {
+    return this.insights.timeline(user);
+  }
+
   @Get('insights/body')
   body(@CurrentUser() user: AuthUser): Promise<BodyInsights> {
     return this.insights.body(user);

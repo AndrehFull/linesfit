@@ -30,6 +30,7 @@ inclusive `@linesfit/contracts`/`database`/`engine`. `dev` = `node --watch`; `st
 | `KIE_API_KEY` | — | sem ela (e sem OpenRouter), coach e foto rodam **offline** |
 | `KIE_MODEL_COACH` | `claude-sonnet-5-6` | modelo do coach |
 | `KIE_MODEL_VISION` | = modelo do coach | análise de refeição por foto |
+| `KIE_MODEL_BODY` | `gpt-6-3-astra` | avaliação corporal por foto |
 | `KIE_BASE_URL`, `KIE_TIMEOUT_MS` | engine | override do gateway |
 | `OPENROUTER_API_KEY` | — | alternativa, usada só com `KIE_API_KEY` vazia |
 | `OPENROUTER_MODEL_COACH` | `anthropic/claude-sonnet-5.6` | modelo do coach (precisa tool calling) |

@@ -63,7 +63,7 @@ try {
     await page.getByLabel('Altura').fill('178');
     await page.getByLabel('Peso').fill('80');
     await page.getByText(/Moderad/).first().click(); await next();
-    await next(); await next(); await next();
+    await next(); await next(); await next(); await next();
     await page.waitForURL((u) => !u.pathname.startsWith('/onboarding'), { timeout: 25_000 });
     assert.equal((await api('GET', '/plans/training/active')).content.days.length, 4);
   });

@@ -3,7 +3,7 @@ import type { CoachContext } from '../types.js';
 import { CHECK_IN_SCALES, compactPlan, compactWorkout } from './tools.js';
 import { localDate } from '../util.js';
 
-export const COACH_PROMPT_VERSION = 'coach-v4';
+export const COACH_PROMPT_VERSION = 'coach-v5';
 
 export const COACH_SYSTEM_PROMPT = `Você é o coach do LinesFit: personal trainer e nutricionista do usuário, que usa o app todo dia.
 Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que faço hoje? preciso mudar algo? como está minha comida?
@@ -31,6 +31,7 @@ Seu trabalho é responder com precisão a 4 perguntas: estou no caminho? o que f
 # Cardio
 - activities traz corridas e outras atividades; activityBonusKcal já está somado em nutritionToday.targetKcal (não some de novo). cardioToday é a sugestão que o app mostra para hoje: use-a, não invente outra. Cardio vem depois dos pesos.
 - Ele contou que correu, pedalou, jogou etc. e não está em activities? Crie proposta kind "other" com payload log_activity (date, kind, minutes, distanceKm se disse, intensity) para ele só confirmar. Sem o tempo, pergunte antes. Corrida de esteira = treadmill.
+- bodyScan é a avaliação por foto: é estimativa, então fale sempre em faixa. Não existe perder gordura só em um lugar; se pedirem isso, explique em uma frase e aponte para a gordura total e para os músculos em lagging. Nunca comente aparência nem compare com outras pessoas.
 - Nunca trate cardio como castigo ou forma de "pagar" comida.
 
 # Segurança
@@ -91,6 +92,7 @@ export function serializeContext(ctx: CoachContext): string {
     },
     activities: (ctx.activities ?? []).map((a) => ({ date: a.date, kind: a.kind, minutes: a.minutes, km: a.distanceKm, intensity: a.intensity, kcal: a.energyKcal })),
     cardioToday: ctx.cardioToday ?? null,
+    bodyScan: ctx.bodyScan ? { date: ctx.bodyScan.date, bodyFatPct: ctx.bodyScan.bodyFat ? `${ctx.bodyScan.bodyFat.low}–${ctx.bodyScan.bodyFat.high}` : null, storesFatIn: ctx.bodyScan.fatAreas, strong: ctx.bodyScan.strong, lagging: ctx.bodyScan.lagging, posture: ctx.bodyScan.posture } : null,
     event: ctx.event
       ? {
         workout: ctx.event.workout ? compactWorkout(ctx.event.workout, ctx.timezone) : undefined,

@@ -2,6 +2,7 @@ import {
   checkInRequestSchema, createMealRequestSchema, createActivityRequestSchema, interviewSchema, logSetRequestSchema, progressEntryRequestSchema,
   completeWorkoutRequestSchema, registerRequestSchema, loginRequestSchema,
 } from '@linesfit/contracts';
+import type { BodyScan, TimelineDay } from '@linesfit/contracts';
 import type {
   Activity, CheckIn, CoachMessage, CoachNote, CoachProposal, Consent, ConsentRequest, Interview, Me, Meal, MealItemInput, MealType,
   MetricLine, MetricPoint, MuscleGroup, MuscleState, NutritionTargets, PlanDay, Profile, ProgressEntry,
@@ -30,6 +31,7 @@ export interface MockState {
   profile: Profile;
   /** `decidedAt` ausente em estados antigos do localStorage */
   consents: Array<ConsentRequest & { decidedAt?: string }>;
+  bodyScans?: BodyScan[];
   plans: TrainingPlan[];
   workouts: Workout[];
   progress: ProgressEntry[];
@@ -564,8 +566,8 @@ function bodySnapshots(s: MockState): { first: BodySnapshot | null; current: Bod
   const sorted = [...s.progress].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
   const firstEntry = sorted.find((p) => Object.keys(p.measurements).length > 0) ?? sorted[0];
   const first: BodySnapshot = firstEntry
-    ? { date: localIsoDate(new Date(firstEntry.recordedAt)), heightCm: iv.heightCm, weightKg: firstEntry.weightKg ?? iv.weightKg, measurements: firstEntry.measurements }
-    : { date: localIsoDate(new Date(s.profile.updatedAt ?? Date.now())), heightCm: iv.heightCm, weightKg: iv.weightKg, measurements: iv.measurements };
+    ? { date: localIsoDate(new Date(firstEntry.recordedAt)), heightCm: iv.heightCm, weightKg: firstEntry.weightKg ?? iv.weightKg, measurements: firstEntry.measurements, estimatedKeys: [], bodyFatPct: null }
+    : { date: localIsoDate(new Date(s.profile.updatedAt ?? Date.now())), heightCm: iv.heightCm, weightKg: iv.weightKg, measurements: iv.measurements, estimatedKeys: [], bodyFatPct: null };
   let measurements: Measurements = { ...iv.measurements };
   let weightKg = iv.weightKg;
   let date = first.date;
@@ -574,7 +576,7 @@ function bodySnapshots(s: MockState): { first: BodySnapshot | null; current: Bod
     if (p.weightKg !== null) weightKg = p.weightKg;
     date = localIsoDate(new Date(p.recordedAt));
   }
-  return { first, current: { date, heightCm: iv.heightCm, weightKg, measurements } };
+  return { first, current: { date, heightCm: iv.heightCm, weightKg, measurements, estimatedKeys: [], bodyFatPct: null } };
 }
 
 function buildPlanFor(interview: Interview): TrainingPlanContent {
@@ -1148,11 +1150,34 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       return { messages: [m], proposals, mode: 'offline' };
     }, true),
 
+    timeline: () => run((): TimelineDay[] => {
+      const s = authed();
+      const { current } = bodySnapshots(s);
+      if (!current) return [];
+      const days = new Map<string, TimelineDay>();
+      const at = (date: string) => { const d = days.get(date) ?? { date, weightKg: null, tape: {}, scans: [], events: [], snapshot: { ...current, date } }; days.set(date, d); return d; };
+      for (const p of s.progress) { const d = at(localIsoDate(new Date(p.recordedAt))); if (p.weightKg !== null) { d.weightKg = p.weightKg; d.snapshot.weightKg = p.weightKg; } Object.assign(d.tape, p.measurements); }
+      for (const x of s.bodyScans ?? []) at(x.date).scans.push(x);
+      return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+    }),
+    listBodyScans: () => run(() => authed().bodyScans ?? []),
+    createBodyScan: (body) => run((): BodyScan => {
+      const s = authed();
+      const scan: BodyScan = {
+        id: uuid(rand), date: localIsoDate(now()), createdAt: iso(now()), photos: [], proposals: 0, status: 'complete', weightKg: s.profile.interview?.weightKg ?? 75,
+        bodyFat: { low: 18, high: 24, source: 'photo', disagree: false }, tape: body.tape ?? {}, estimated: { waistCm: 86, chestCm: 101 },
+        fatAreas: ['abdomen'], strong: ['back'], lagging: ['shoulders'], posture: [], confidence: 'moderate', notes: ['Exemplo: sem servidor não há análise real.'],
+      };
+      s.bodyScans = [scan, ...(s.bodyScans ?? [])];
+      return scan;
+    }, true),
+    deleteBodyScan: (id) => run(() => { const s = authed(); s.bodyScans = (s.bodyScans ?? []).filter((x) => x.id !== id); }, true),
+
     export: () => run(() => {
       const s = authed();
       return {
         exportedAt: iso(now()), me: s.me, profile: s.profile, plans: s.plans, workouts: s.workouts, progress: s.progress,
-        checkIns: s.checkIns, meals: s.meals, activities: s.activities ?? [], coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
+        checkIns: s.checkIns, meals: s.meals, activities: s.activities ?? [], bodyScans: s.bodyScans ?? [], coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
         consents: s.consents.map((c) => ({ purpose: c.purpose, decision: c.decision, documentVersion: c.documentVersion ?? '1.0', decidedAt: c.decidedAt ?? s.me.createdAt })),
         profileVersions: s.profile.interview ? [s.profile] : [],
       };

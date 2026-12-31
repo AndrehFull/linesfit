@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { BodyInsights, MuscleGroup } from '@linesfit/contracts';
+import type { BodyInsights, BodySnapshot, MuscleGroup } from '@linesfit/contracts';
 import { MUSCLE_GROUPS } from '@linesfit/contracts';
 import { deriveProportions, lerpProportions, lerpSnapshot } from '@/lib/body-proportions';
 import { formatKg, formatShortDate } from '@/lib/format';
@@ -72,7 +72,7 @@ function useInView<T extends Element>(): [React.RefObject<T | null>, boolean] {
   return [ref, inView];
 }
 
-export function Hologram({ insights, selected, onSelect }: { insights: BodyInsights; selected: MuscleGroup | null; onSelect: (m: MuscleGroup | null) => void }) {
+export function Hologram({ insights, selected, onSelect, at = null, onClearAt }: { /** forma de uma data da linha do tempo */ at?: BodySnapshot | null; onClearAt?: () => void; insights: BodyInsights; selected: MuscleGroup | null; onSelect: (m: MuscleGroup | null) => void }) {
   const reduced = useReducedMotion();
   const [stageRef, inView] = useInView<HTMLDivElement>();
   const [gl, setGl] = useState<boolean | null>(null);
@@ -85,9 +85,10 @@ export function Hologram({ insights, selected, onSelect }: { insights: BodyInsig
   const pFirst = useMemo(() => (first ? deriveProportions(first, sex) : null), [first, sex]);
   const pCurrent = useMemo(() => (current ? deriveProportions(current, sex) : pFirst), [current, sex, pFirst]);
   const proportions = useMemo(() => {
+    if (at) return deriveProportions(at, sex);
     if (pFirst && pCurrent && canCompare) return lerpProportions(pFirst, pCurrent, t);
     return pCurrent ?? deriveProportions({ heightCm: 175, weightKg: 75, measurements: {} }, sex);
-  }, [pFirst, pCurrent, canCompare, t, sex]);
+  }, [at, pFirst, pCurrent, canCompare, t, sex]);
   const snap = canCompare && first && current ? lerpSnapshot(first, current, t, sex) : null;
 
   const summary = musclesSummary(insights.muscles);
@@ -103,12 +104,13 @@ export function Hologram({ insights, selected, onSelect }: { insights: BodyInsig
     <div className="holo">
       <div ref={stageRef} className="holo__stage" role="img" aria-label={summary}>
         <div className="holo__hud holo__hud--tl" aria-hidden="true">
-          <b>{snap ? formatKg(snap.weightKg) : current ? formatKg(current.weightKg) : '—'}</b>
+          <b>{at ? formatKg(at.weightKg) : snap ? formatKg(snap.weightKg) : current ? formatKg(current.weightKg) : '—'}</b>
           <span>{current ? `${current.heightCm} cm` : ''}</span>
+          {current?.estimatedKeys.length ? <span>medidas pela foto: {current.estimatedKeys.length}</span> : null}
         </div>
         <div className="holo__hud holo__hud--tr" aria-hidden="true">
-          <span>Última medição</span>
-          <span>{current ? formatShortDate(current.date) : '—'}</span>
+          <span>{at ? 'Seu corpo em' : 'Última medição'}</span>
+          <span>{at ? formatShortDate(at.date) : current ? formatShortDate(current.date) : '—'}</span>
         </div>
         {stage}
       </div>
@@ -127,7 +129,12 @@ export function Hologram({ insights, selected, onSelect }: { insights: BodyInsig
         })}
       </div>
 
-      {canCompare && first && current ? (
+      {at ? (
+        <div className="holo__compare row-between">
+          <span className="small">Forma de {formatShortDate(at.date)}</span>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={onClearAt}>Voltar para hoje</button>
+        </div>
+      ) : canCompare && first && current ? (
         <div className="holo__compare">
           <label htmlFor="holo-t" className="row-between small">
             <span className="mono faint">{formatShortDate(first.date)} · primeira medição</span>

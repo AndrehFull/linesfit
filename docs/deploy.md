@@ -86,3 +86,24 @@ docker compose start api
 
 - O contêiner `updater` controla o Docker da máquina, o que equivale a root. Ele não abre porta, não recebe parâmetros e só troca `api` e `web`, mas confia na imagem publicada: proteja a conta do GitHub com verificação em duas etapas.
 - `docker compose down -v` apaga o banco e as cópias. Para parar, use `docker compose stop`.
+
+## Fotos da evolução e Cloudflare R2 (opcional)
+
+Sem configurar nada, as fotos ficam no volume `photos` da VPS. A cópia diária do banco **não** inclui esse volume: se a VPS se perder, as fotos vão junto.
+
+Com o R2, as fotos e uma segunda cópia diária do banco ficam fora da VPS:
+
+1. No painel da Cloudflare, em R2, crie um bucket (ex.: `linesfit`). Deixe o acesso público desligado.
+2. Crie um token de API do R2 com permissão de leitura e escrita **só nesse bucket**.
+3. No `.env` da VPS:
+
+```
+S3_ENDPOINT=https://<id-da-conta>.r2.cloudflarestorage.com
+S3_BUCKET=linesfit
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+```
+
+4. `docker compose up -d`. As fotos que já estavam na VPS são movidas sozinhas.
+
+Quem instalou a v0.1 precisa trazer o `compose.prod.yaml` novo antes de atualizar (`git pull` e `docker compose up -d`): o botão "Atualizar agora" troca a imagem, mas não esse arquivo. Sem isso, as fotos somem na próxima atualização.

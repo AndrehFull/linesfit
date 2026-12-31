@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import type { ActivityLevel, Equipment, Experience, Goal, InterviewInput, Measurements, Sex } from '@linesfit/contracts';
+import type { ActivityLevel, BodyScan, Equipment, Experience, Goal, InterviewInput, Measurements, Sex } from '@linesfit/contracts';
 import { interviewSchema } from '@linesfit/contracts';
 import { invalidate, useApi } from '@/lib/api/hooks';
 import { getApi } from '@/lib/api';
@@ -11,6 +11,7 @@ import { ACTIVITY_LABEL, EQUIPMENT_LABEL, EXPERIENCE_LABEL, GOAL_LABEL } from '@
 import { formatCm, formatKg } from '@/lib/format';
 import { Button, ProgressSteps, cx } from '@/components/ui/primitives';
 import { ChipGroup, DecimalField, Field, OptionList, TextField } from '@/components/ui/inputs';
+import { EMPTY_SCAN, ScanForm, ScanResult, isAdult, scanReady, sendScan, type ScanDraft } from '@/components/body/BodyScan';
 import { BrandMark, Icon } from '@/components/ui/Icon';
 
 type Draft = {
@@ -26,7 +27,7 @@ const EMPTY: Draft = {
   measurements: {}, dietaryRestrictions: '', mealsPerDay: 4,
 };
 
-const STEPS = ['Objetivo', 'Experiência', 'Rotina', 'Equipamento', 'Exercícios', 'Saúde', 'Corpo', 'Medidas', 'Alimentação', 'Revisão'] as const;
+const STEPS = ['Objetivo', 'Experiência', 'Rotina', 'Equipamento', 'Exercícios', 'Saúde', 'Corpo', 'Medidas', 'Alimentação', 'Fotos', 'Revisão'] as const;
 
 const MEASURE_FIELDS: Array<{ key: keyof Measurements; label: string; min: number; max: number; how: string }> = [
   { key: 'neckCm', label: 'Pescoço', min: 25, max: 60, how: 'Logo abaixo do pomo de adão.' },
@@ -53,7 +54,7 @@ function stepValid(step: number, d: Draft): boolean {
     case 5: return d.hasMedicalClearance !== null;
     case 6: return !!d.sex && !!d.birthYear && d.birthYear >= 1920 && d.birthYear <= 2015 && !!d.heightCm && d.heightCm >= 120 && d.heightCm <= 230 && !!d.weightKg && d.weightKg >= 30 && d.weightKg <= 300 && !!d.activityLevel;
     case 7: return MEASURE_FIELDS.every((f) => { const v = d.measurements[f.key]; return v === undefined || (v >= f.min && v <= f.max); });
-    case 9: return !!toInput(d);
+    case 10: return !!toInput(d);
     default: return true;
   }
 }
@@ -63,7 +64,10 @@ export function OnboardingScreen() {
   const [step, setStep] = useState(0);
   const [d, setD] = useState<Draft>(EMPTY);
   const [focusMeasure, setFocusMeasure] = useState<keyof Measurements | null>(null);
-  const [phase, setPhase] = useState<'form' | 'generating' | 'error'>('form');
+  const [phase, setPhase] = useState<'form' | 'generating' | 'scan' | 'error'>('form');
+  const [draft, setDraft] = useState<ScanDraft>(EMPTY_SCAN);
+  const [scan, setScan] = useState<BodyScan | null>(null);
+  const [scanError, setScanError] = useState<unknown>(null);
   const [error, setError] = useState<unknown>(null);
   const [custom, setCustom] = useState({ preferred: '', avoided: '' });
   const profile = useApi('profile', (api) => api.getProfile());
@@ -89,6 +93,11 @@ export function OnboardingScreen() {
       const api = getApi();
       await api.putProfile(input);
       await api.generatePlan();
+      if (draft.photos.length) {
+        // o plano já existe: se a avaliação falhar, ele não se perde
+        await runScan();
+        return;
+      }
       const wait = Math.max(0, 2600 - (Date.now() - started));
       await new Promise((r) => setTimeout(r, wait));
       await invalidate('me', 'today', 'profile', 'plan', 'plans', 'body', 'status', 'targets', 'nutrition', 'coach');
@@ -99,10 +108,40 @@ export function OnboardingScreen() {
     }
   }
 
-  if (phase === 'generating') return <Generating />;
+  async function runScan() {
+    setPhase('generating');
+    setScanError(null);
+    try {
+      setScan(await sendScan(draft, d.measurements));
+    } catch (e) {
+      setScanError(e);
+    }
+    setPhase('scan');
+  }
+
+  async function leave() {
+    await invalidate();
+    router.replace('/');
+  }
+
+  if (phase === 'generating') return <Generating photos={draft.photos.length > 0} />;
+  if (phase === 'scan') return (
+    <main className="flow">
+      <section className="flow__body reveal">
+        <Step title={scan ? 'Sua avaliação' : 'Seu plano está pronto'} sub={scan ? 'Seu ponto de partida. Repita a cada 4 semanas para comparar.' : 'Só a avaliação das fotos não deu certo.'}>
+          {scan ? <ScanResult scan={scan} sex={d.sex ?? 'male'} /> : <p className="field__error" role="alert">{friendlyError(scanError)}</p>}
+        </Step>
+      </section>
+      <footer className="flow__foot">
+        {scan ? null : <Button variant="ghost" onClick={() => void runScan()}>Tentar de novo</Button>}
+        <Button variant="primary" size="lg" block onClick={() => void leave()}>Ver meu plano</Button>
+      </footer>
+      {scan ? null : <p className="tiny faint">Você também pode refazer as fotos depois, em Evolução.</p>}
+    </main>
+  );
 
   const next = () => {
-    if (!valid) return;
+    if (!valid || (step === 9 && !scanReady(draft))) return;
     if (step === STEPS.length - 1) void finish();
     else {
       setStep(step + 1);
@@ -246,6 +285,12 @@ export function OnboardingScreen() {
           </Step>
         )}
         {step === 9 && (
+          <Step title="Avaliação por fotos (opcional)" sub="Estima seu percentual de gordura e suas medidas, mostra o que priorizar e deixa o holograma com o seu corpo.">
+            {isAdult(d.birthYear) ? <ScanForm draft={draft} onChange={setDraft} /> : <p className="muted">A avaliação por foto é só para maiores de 18 anos. Seu plano funciona normalmente sem ela.</p>}
+            {isAdult(d.birthYear) && (!d.measurements.waistCm || !d.measurements.neckCm) ? <p className="small muted">Dica: com cintura e pescoço medidos na fita (duas etapas atrás), o percentual fica mais preciso.</p> : null}
+          </Step>
+        )}
+        {step === 10 && (
           <Step title="Revise antes de gerar" sub="Você pode editar tudo depois no perfil.">
             <dl className="kv review">
               <dt>Objetivo</dt><dd>{d.goal ? GOAL_LABEL[d.goal] : '—'}</dd>
@@ -255,6 +300,7 @@ export function OnboardingScreen() {
               <dt>Corpo</dt><dd>{d.heightCm ? formatCm(d.heightCm) : '—'} · {formatKg(d.weightKg)}</dd>
               <dt>Atividade</dt><dd>{d.activityLevel ? ACTIVITY_LABEL[d.activityLevel] : '—'}</dd>
               <dt>Medidas</dt><dd>{Object.keys(d.measurements).length} de 8</dd>
+              <dt>Fotos</dt><dd>{draft.photos.length ? `${draft.photos.length} de 3` : 'Sem fotos'}</dd>
               <dt>Refeições/dia</dt><dd>{d.mealsPerDay}</dd>
               <dt>Liberação médica</dt><dd>{d.hasMedicalClearance ? 'Sim' : 'Não'}</dd>
             </dl>
@@ -269,7 +315,7 @@ export function OnboardingScreen() {
 
       <footer className="flow__foot">
         {step === 7 ? <Button variant="ghost" onClick={() => setStep(step + 1)}>Pular</Button> : null}
-        <Button variant="primary" size="lg" block onClick={next} disabled={!valid} icon={step === STEPS.length - 1 ? 'sparkle' : undefined}>
+        <Button variant="primary" size="lg" block onClick={next} disabled={!valid || (step === 9 && !scanReady(draft))} icon={step === STEPS.length - 1 ? 'sparkle' : undefined}>
           {step === STEPS.length - 1 ? (phase === 'error' ? 'Tentar novamente' : 'Gerar meu plano') : 'Continuar'}
         </Button>
       </footer>
@@ -336,7 +382,7 @@ function MeasureGuide({ focus, values }: { focus: keyof Measurements | null; val
 
 const GEN_STEPS = ['Lendo sua entrevista', 'Calculando volume semanal por músculo', 'Selecionando exercícios', 'Definindo cargas iniciais e progressão', 'Calculando metas de calorias e macros', 'Calibrando o holograma'];
 
-function Generating() {
+function Generating({ photos }: { photos: boolean }) {
   const [i, setI] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setI((x) => Math.min(GEN_STEPS.length - 1, x + 1)), 450);
@@ -349,6 +395,7 @@ function Generating() {
         <BrandMark size={56} />
       </div>
       <h1>Gerando seu plano</h1>
+      {photos ? <p className="muted">Analisando também suas fotos. Pode levar até um minuto.</p> : null}
       <ul className="generating__steps">
         {GEN_STEPS.map((s, k) => (
           <li key={s} data-state={k < i ? 'done' : k === i ? 'active' : 'todo'}>

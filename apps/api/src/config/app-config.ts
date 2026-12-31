@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const envSchema = z.object({
@@ -13,6 +14,7 @@ const envSchema = z.object({
   KIE_API_KEY: z.string().optional(),
   KIE_MODEL_COACH: z.string().optional(),
   KIE_MODEL_VISION: z.string().optional(),
+  KIE_MODEL_BODY: z.string().optional(),
   KIE_BASE_URL: z.string().optional(),
   KIE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).optional(),
   OPENROUTER_API_KEY: z.string().optional(),
@@ -26,6 +28,13 @@ const envSchema = z.object({
   APP_VERSION: z.string().default('dev'),
   BACKUP_DIR: z.string().optional(),
   UPDATE_DIR: z.string().optional(),
+  PHOTO_DIR: z.string().optional(),
+  /** R2 ou outro S3; precisa dos quatro. Vazio = fotos em PHOTO_DIR */
+  S3_ENDPOINT: z.url().optional().or(z.literal('')),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_REGION: z.string().default('auto'),
   UPDATE_REPOSITORY: z.string().regex(/^[\w.-]+\/[\w.-]+$/).default('AndrehFull/linesfit'),
   PROPOSAL_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
@@ -36,7 +45,7 @@ export interface AiConfig {
   provider: 'kie' | 'openrouter';
   apiKey: string | null;
   coachModel: string;
-  visionModel: string;
+  visionModel: string; bodyModel: string;
   baseUrl: string | null;
   timeoutMs: number | null;
 }
@@ -61,6 +70,8 @@ export class AppConfig {
   readonly backupDir: string | null;
   readonly updateDir: string | null;
   readonly updateRepository: string;
+  readonly photoDir: string;
+  readonly s3: { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string; region: string } | null;
 
   constructor(env: Record<string, string | undefined> = process.env) {
     const parsed = envSchema.safeParse(env);
@@ -90,6 +101,8 @@ export class AppConfig {
       apiKey: v.key || null,
       coachModel,
       visionModel: v.vision || coachModel,
+      // avaliação corporal: Sonnet, Opus e Fable recusam esse pedido
+      bodyModel: provider === 'kie' ? e.KIE_MODEL_BODY || 'gpt-6-3-astra' : v.vision || coachModel,
       baseUrl: v.url || null,
       timeoutMs: v.timeout ?? null,
     };
@@ -100,5 +113,9 @@ export class AppConfig {
     this.backupDir = e.BACKUP_DIR || null;
     this.updateDir = e.UPDATE_DIR || null;
     this.updateRepository = e.UPDATE_REPOSITORY;
+    this.photoDir = e.PHOTO_DIR || fileURLToPath(new URL('../../../../.data/photos', import.meta.url));
+    const s3 = [e.S3_ENDPOINT, e.S3_BUCKET, e.S3_ACCESS_KEY_ID, e.S3_SECRET_ACCESS_KEY];
+    if (s3.some(Boolean) && !s3.every(Boolean)) throw new Error('Configuração inválida: preencha S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID e S3_SECRET_ACCESS_KEY, ou nenhum.');
+    this.s3 = e.S3_ENDPOINT ? { endpoint: e.S3_ENDPOINT.replace(/\/+$/, ''), bucket: e.S3_BUCKET!, accessKeyId: e.S3_ACCESS_KEY_ID!, secretAccessKey: e.S3_SECRET_ACCESS_KEY!, region: e.S3_REGION } : null;
   }
 }

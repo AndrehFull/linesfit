@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import type { BodyInsights, Measurements, MetricLine, MuscleGroup, ProgressEntry } from '@linesfit/contracts';
+import { useMemo, useRef, useState } from 'react';
+import type { BodyInsights, BodySnapshot, Measurements, MetricLine, MuscleGroup, ProgressEntry } from '@linesfit/contracts';
 import { useApi, useMutation } from '@/lib/api/hooks';
 import { formatCm, formatDelta, formatKg, formatNumber, formatRelative, formatShortDate, localIsoDate } from '@/lib/format';
 import { MUSCLE_LABEL, MUSCLE_STATE_LABEL } from '@/lib/labels';
@@ -14,6 +14,8 @@ import { Sheet } from '@/components/ui/Sheet';
 import { Hologram } from '@/components/hologram/Hologram';
 import { helixLook } from '@/components/hologram/looks';
 import { CardioHistoryCard } from '@/components/activity/Activity';
+import { TimelineCard } from '@/components/body/Timeline';
+import { BodyScanCard } from '@/components/body/BodyScan';
 import { Icon } from '@/components/ui/Icon';
 import { friendlyError } from '@/lib/api/errors';
 
@@ -28,17 +30,25 @@ export function EvolucaoScreen() {
   const progress = useApi('progress', (api) => api.listProgress());
   const [selected, setSelected] = useState<MuscleGroup | null>(null);
   const [sheet, setSheet] = useState(false);
+  const [at, setAt] = useState<BodySnapshot | null>(null);
+  const holo = useRef<HTMLDivElement>(null);
+  const showBody = (s: BodySnapshot) => {
+    setAt(s);
+    holo.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <>
       <PageHead title="Evolução" action={<Button variant="secondary" size="sm" icon="plus" onClick={() => setSheet(true)}>Registrar</Button>} />
       <div className="grid-2 grid-2--wide-left">
-        <div className="stack">
+        <div className="stack" ref={holo} style={{ scrollMarginTop: 72 }}>
           <Card className="holo-card reveal" tone="accent" aria-label="Holograma do corpo">
             {body.error && !body.data ? <ErrorState error={body.error} onRetry={() => void body.reload()} /> : body.data ? (
-              <Hologram insights={body.data} selected={selected} onSelect={setSelected} />
+              <Hologram insights={body.data} selected={selected} onSelect={setSelected} at={at} onClearAt={() => setAt(null)} />
             ) : <Skeleton height={460} radius={14} />}
           </Card>
+          <BodyScanCard sex={body.data?.sex ?? 'male'} />
+          <TimelineCard sex={body.data?.sex ?? 'male'} onShowBody={showBody} />
         </div>
         <div className="stack">
           {body.data ? <MusclePanel insights={body.data} selected={selected} onClear={() => setSelected(null)} /> : <Skeleton height={160} radius={18} />}

@@ -1,4 +1,5 @@
 import type { BodySnapshot, Measurements, Sex } from '@linesfit/contracts';
+import { estimateMeasurement, MEASURE_KEYS } from '@linesfit/contracts';
 import { clamp } from './format';
 
 /** Altura de exibição do holograma (unidades de cena). */
@@ -29,28 +30,18 @@ export interface BodyProportions {
   upperArmLen: number;
   forearmLen: number;
   handLen: number;
+  /** relevo dos músculos: 1 = normal; sobe com pouca gordura */
+  definition: number;
   /** afastamento lateral do centro da coxa */
   legX: number;
 }
 
 type MeasureKey = keyof Measurements;
 export type FullMeasurements = Record<MeasureKey, number>;
-const DEFAULT_RATIOS: Record<Sex, Record<MeasureKey, number>> = {
-  male: { chestCm: 0.55, waistCm: 0.45, hipCm: 0.535, armCm: 0.185, thighCm: 0.31, calfCm: 0.21, neckCm: 0.215, shouldersCm: 0.655 },
-  female: { chestCm: 0.525, waistCm: 0.41, hipCm: 0.575, armCm: 0.165, thighCm: 0.33, calfCm: 0.205, neckCm: 0.19, shouldersCm: 0.6 },
-};
-
-/** Estima uma medida ausente a partir de altura, peso (IMC) e sexo. */
-export function estimateMeasurement(key: MeasureKey, heightCm: number, weightKg: number, sex: Sex): number {
-  const bmi = weightKg / (heightCm / 100) ** 2;
-  const f = Math.sqrt(clamp(bmi, 15, 45) / 22);
-  return DEFAULT_RATIOS[sex][key] * heightCm * f;
-}
-
 /** Medida efetiva (cm): informada se existir, senão estimada. */
 export function effectiveMeasurements(s: Pick<BodySnapshot, 'heightCm' | 'weightKg' | 'measurements'>, sex: Sex): FullMeasurements {
   const out = {} as FullMeasurements;
-  (Object.keys(DEFAULT_RATIOS.male) as MeasureKey[]).forEach((k) => {
+  MEASURE_KEYS.forEach((k) => {
     out[k] = s.measurements[k] ?? estimateMeasurement(k, s.heightCm, s.weightKg, sex);
   });
   return out;
@@ -62,7 +53,13 @@ export function circumferenceToEllipse(circ: number, ratio = 1.35): Ellipse {
   return { rx: (sum * ratio) / (1 + ratio), rz: sum / (1 + ratio) };
 }
 
-export function deriveProportions(snapshot: Pick<BodySnapshot, 'heightCm' | 'weightKg' | 'measurements'>, sex: Sex): BodyProportions {
+/** 20% (homem) ou 28% (mulher) = relevo normal; 10 pontos a menos deixam 40% mais marcado. */
+export function definitionFor(bodyFatPct: number | null, sex: Sex): number {
+  if (bodyFatPct === null) return 1;
+  return clamp(1 + ((sex === 'male' ? 20 : 28) - bodyFatPct) * 0.04, 0.35, 1.5);
+}
+
+export function deriveProportions(snapshot: Pick<BodySnapshot, 'heightCm' | 'weightKg' | 'measurements'> & { bodyFatPct?: number | null }, sex: Sex): BodyProportions {
   const H = DISPLAY_HEIGHT;
   const heightCm = clamp(snapshot.heightCm, 120, 230);
   const s = H / heightCm; // unidades por cm
@@ -111,6 +108,7 @@ export function deriveProportions(snapshot: Pick<BodySnapshot, 'heightCm' | 'wei
     upperArmLen: 0.186 * H,
     forearmLen: 0.146 * H,
     handLen: 0.1 * H,
+    definition: definitionFor(snapshot.bodyFatPct ?? null, sex),
     legX: Math.max(thighR * 0.98, hip.rx * 0.48),
   };
 }

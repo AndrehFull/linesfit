@@ -3,7 +3,7 @@
  * Não alterar assinaturas sem atualizar os dois lados.
  */
 import type {
-  Activity, CardioSuggestion, Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
+  Activity, BodyScan, CardioSuggestion, Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
   MealAnalysis, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
   ProposalPayload, SafetySeverity, StatusSignal, TrainingPlan, TrainingPlanContent, Workout,
 } from '@linesfit/contracts';
@@ -132,6 +132,8 @@ export interface CoachContext {
   /** cardio e outras atividades recentes */
   activities?: Activity[];
   cardioToday?: CardioSuggestion | null;
+  /** última avaliação corporal por foto */
+  bodyScan?: BodyScan | null;
   /** texto do usuário quando trigger = user_message */
   userText?: string;
   /** dados do evento (ex.: treino recém-concluído) */

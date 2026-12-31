@@ -2,9 +2,10 @@
  * Consultas de leitura reutilizáveis, sempre escopadas por tenant_id + user_id.
  * Usadas por services, export, HistoryService e (onda 2) ferramentas do coach.
  */
+import { bodyScanSchema, type BodyScan } from '@linesfit/contracts';
 import type { Activity, CheckIn, Meal, ProgressEntry, TrainingPlan, Workout } from '@linesfit/contracts';
 import {
-  activities, and, asc, checkIns, desc, eq, gte, inArray, interviewResponses, lt, mealItems, meals, progressEntries, sql,
+  activities, and, asc, bodyScans, checkIns, storedObjects, desc, eq, gte, inArray, interviewResponses, lt, mealItems, meals, progressEntries, sql,
   generatedPlans, users, workoutSets, workouts, type AnyPgColumn, type DbExecutor, type SQL,
 } from '@linesfit/database';
 import type { AuthUser } from '../common/types.js';
@@ -141,6 +142,17 @@ export async function loadActivities(db: DbExecutor, user: Scope, q: { sinceDate
   if (q.sinceDate) conditions.push(gte(activities.date, q.sinceDate));
   const rows = await db.select().from(activities).where(and(...conditions)).orderBy(desc(activities.date), desc(activities.createdAt));
   return rows.map(toActivity);
+}
+
+/** Avaliações corporais, mais recentes primeiro. */
+export async function loadBodyScans(db: DbExecutor, user: Scope): Promise<BodyScan[]> {
+  const rows = await db.select().from(bodyScans).where(owned(bodyScans, user)).orderBy(desc(bodyScans.date), desc(bodyScans.createdAt));
+  const photos = rows.length ? await db.select({ id: storedObjects.id, view: storedObjects.view, scanId: storedObjects.bodyScanId }).from(storedObjects)
+    .where(and(eq(storedObjects.tenantId, user.tenantId), inArray(storedObjects.bodyScanId, rows.map((r) => r.id)))) : [];
+  return rows.map((r) => bodyScanSchema.parse({
+    ...(r.result as object), id: r.id, date: r.date, createdAt: r.createdAt.toISOString(),
+    photos: photos.filter((p) => p.scanId === r.id).map(({ id, view }) => ({ id, view })),
+  }));
 }
 
 export async function loadCheckIns(db: DbExecutor, user: Scope, q: { sinceDate?: string } = {}): Promise<CheckIn[]> {

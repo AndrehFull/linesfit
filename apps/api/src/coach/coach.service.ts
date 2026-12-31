@@ -20,7 +20,7 @@ import { AppConfig } from '../config/app-config.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
 import { sumTotals } from '../domain/nutrition-math.js';
-import { findUser, latestInterview, loadProgress, owned } from '../domain/queries.js';
+import { findUser, latestInterview, loadBodyScans, loadProgress, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
 import { ActivitiesService } from '../activities/activities.module.js';
 import { cardioFor } from '../activities/cardio.js';
@@ -153,8 +153,9 @@ export class CoachService {
     recent: CoachContext['recentMessages'], extras: CoachRunExtras,
   ): Promise<CoachContext> {
     const today = localDate(user.timezone, history.now);
-    const [me, notes, recentProposals] = await Promise.all([
+    const [me, notes, recentProposals, scans] = await Promise.all([
       findUser(this.db, user), this.contextNotes(user), this.recentProposals(user, history.now),
+      loadBodyScans(this.db, user),
     ]);
     const todayMeals = history.meals.filter((m) => localDate(user.timezone, new Date(m.eatenAt)) === today);
     const totals = sumTotals(todayMeals);
@@ -174,6 +175,7 @@ export class CoachService {
       nutritionToday: { targets: history.nutritionTargets && withActivityBonus(history.nutritionTargets, activityBonusKcal(history.activities ?? [], today)), energyKcal: totals.energyKcal, proteinGrams: totals.proteinGrams },
       activities: (history.activities ?? []).slice(0, 12),
       cardioToday: cardioFor(history),
+      bodyScan: scans.find((s) => s.status === 'complete') ?? null,
     };
     if (extras.userText) context.userText = extras.userText;
     if (extras.event) context.event = extras.event;

@@ -43,6 +43,13 @@
       "when": 1798240095894,
       "tag": "0005_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798245569572,
+      "tag": "0006_body_photos",
+      "breakpoints": true
     }
   ]
 }

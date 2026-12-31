@@ -604,13 +604,93 @@ export const metricLineSchema = z.object({
 });
 export type MetricLine = z.infer<typeof metricLineSchema>;
 
+const MEASURE_RATIOS: Record<Sex, Record<keyof Measurements, number>> = {
+  male: { chestCm: 0.55, waistCm: 0.45, hipCm: 0.535, armCm: 0.185, thighCm: 0.31, calfCm: 0.21, neckCm: 0.215, shouldersCm: 0.655 },
+  female: { chestCm: 0.525, waistCm: 0.41, hipCm: 0.575, armCm: 0.165, thighCm: 0.33, calfCm: 0.205, neckCm: 0.19, shouldersCm: 0.6 },
+};
+export const MEASURE_KEYS = Object.keys(MEASURE_RATIOS.male) as Array<keyof Measurements>;
+
+/** Medida típica para a altura, o peso (IMC) e o sexo: só serve quando não há nada melhor. */
+export function estimateMeasurement(key: keyof Measurements, heightCm: number, weightKg: number, sex: Sex): number {
+  const bmi = Math.min(45, Math.max(15, weightKg / (heightCm / 100) ** 2));
+  return MEASURE_RATIOS[sex][key] * heightCm * Math.sqrt(bmi / 22);
+}
+
+export const photoViewSchema = z.enum(['front', 'side', 'back']);
+export type PhotoView = z.infer<typeof photoViewSchema>;
+export const fatAreaSchema = z.enum(['abdomen', 'flanks', 'lower_back', 'chest', 'arms', 'hips', 'thighs']);
+export type FatArea = z.infer<typeof fatAreaSchema>;
+
+export const createBodyScanRequestSchema = z.object({
+  /** JPEG com o rosto já coberto no aparelho */
+  photos: z.array(z.object({ view: photoViewSchema, imageBase64: z.string().min(100).max(2_600_000) })).min(1).max(3)
+    .refine((p) => new Set(p.map((x) => x.view)).size === p.length, 'Envie uma foto de cada ângulo.')
+    .refine((p) => p.some((x) => x.view === 'front'), 'A foto de frente é obrigatória.'),
+  /** só o que foi medido com fita agora */
+  tape: measurementsSchema.default({}),
+});
+export type CreateBodyScanRequest = z.input<typeof createBodyScanRequestSchema>;
+
+export const bodyFatSchema = z.object({
+  low: z.number(), high: z.number(), source: z.enum(['tape_photo', 'photo', 'tape']),
+  /** fita e foto apontaram números bem diferentes */
+  disagree: z.boolean(),
+});
+
+export const bodyScanResultSchema = z.object({
+  /** photos_only: guardou as fotos, mas não houve análise */
+  status: z.enum(['complete', 'photos_only']),
+  weightKg: z.number(),
+  bodyFat: bodyFatSchema.nullable(),
+  tape: measurementsSchema,
+  /** medidas calculadas pela foto; nunca entram na evolução das medidas de fita */
+  estimated: measurementsSchema,
+  fatAreas: z.array(fatAreaSchema),
+  strong: z.array(muscleGroupSchema),
+  lagging: z.array(muscleGroupSchema),
+  posture: z.array(z.string()),
+  confidence: confidenceSchema,
+  notes: z.array(z.string()),
+});
+export type BodyScanResult = z.infer<typeof bodyScanResultSchema>;
+
+export const bodyScanSchema = bodyScanResultSchema.extend({
+  id: uuidSchema, date: isoDate, createdAt: isoDateTime,
+  photos: z.array(z.object({ id: uuidSchema, view: photoViewSchema })),
+  /** propostas criadas para os músculos que precisam de atenção */
+  proposals: z.number().int().default(0),
+});
+export type BodyScan = z.infer<typeof bodyScanSchema>;
+
 export const bodySnapshotSchema = z.object({
   date: isoDate,
   heightCm: z.number(),
   weightKg: z.number(),
   measurements: measurementsSchema,
+  /** quais medidas vieram da foto, e não da fita */
+  estimatedKeys: z.array(z.string()).default([]),
+  bodyFatPct: z.number().nullable().default(null),
 });
 export type BodySnapshot = z.infer<typeof bodySnapshotSchema>;
+
+export const timelineEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('start') }),
+  z.object({ type: z.literal('plan'), name: z.string(), first: z.boolean() }),
+  z.object({ type: z.literal('record'), exercise: z.string(), loadKg: z.number(), repetitions: z.number().int(), previousKg: z.number() }),
+]);
+export type TimelineEvent = z.infer<typeof timelineEventSchema>;
+
+export const timelineDaySchema = z.object({
+  date: isoDate,
+  /** só o que foi registrado neste dia */
+  weightKg: z.number().nullable(),
+  tape: measurementsSchema,
+  scans: z.array(bodyScanSchema),
+  events: z.array(timelineEventSchema),
+  /** forma do corpo conhecida neste dia, para o holograma */
+  snapshot: bodySnapshotSchema,
+});
+export type TimelineDay = z.infer<typeof timelineDaySchema>;
 
 export const bodyInsightsSchema = z.object({
   sex: sexSchema,
@@ -745,6 +825,8 @@ export const exportSchema = z.object({
   coachMessages: z.array(coachMessageSchema),
   coachNotes: z.array(coachNoteSchema),
   proposals: z.array(coachProposalSchema),
+  /** avaliações corporais (as fotos são baixadas pelo app) */
+  bodyScans: z.array(bodyScanSchema).default([]),
   /** histórico de decisões de consentimento (todas, em ordem cronológica) */
   consents: z.array(consentSchema).default([]),
   /** todas as versões da entrevista (a atual também está em `profile`) */
@@ -810,6 +892,10 @@ export const API_ROUTES = {
   foods: 'GET /v1/foods?q=',
   status: 'GET /v1/insights/status',
   body: 'GET /v1/insights/body',
+  timeline: 'GET /v1/insights/timeline',
+  createBodyScan: 'POST /v1/body/scans',
+  listBodyScans: 'GET /v1/body/scans',
+  deleteBodyScan: 'DELETE /v1/body/scans/:id',
   coachMessages: 'GET /v1/coach/messages?limit=&before=',
   sendCoach: 'POST /v1/coach/messages',
   markRead: 'POST /v1/coach/messages/read',

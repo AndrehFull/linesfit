@@ -7,18 +7,19 @@ import { SessionService } from '../auth/session.service.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal, toMe, toProfile } from '../domain/mappers.js';
-import { findUser, latestInterview, loadActivities, listTrainingPlans, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
+import { findUser, latestInterview, loadActivities, loadBodyScans, listTrainingPlans, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
+import { PhotosService } from '../storage/photos.service.js';
 import { listConsentHistory } from '../profile/profile.service.js';
 
 @Injectable()
 export class AccountService {
-  constructor(@InjectDb() private readonly db: Database) {}
+  constructor(@InjectDb() private readonly db: Database, private readonly photos: PhotosService) {}
 
   /** Bundle completo dos dados do usuário (direito de acesso/portabilidade). */
   async export(user: AuthUser): Promise<ExportBundle> {
     const me = await findUser(this.db, user);
     if (!me) throw new NotFoundException('Conta não encontrada.');
-    const [interview, plans, workouts, progress, checkIns, meals, messages, notes, proposals, consentHistory, interviews, activities] = await Promise.all([
+    const [interview, plans, workouts, progress, checkIns, meals, messages, notes, proposals, consentHistory, interviews, activities, bodyScans] = await Promise.all([
       latestInterview(this.db, user),
       listTrainingPlans(this.db, user),
       loadWorkouts(this.db, user),
@@ -31,6 +32,7 @@ export class AccountService {
       listConsentHistory(this.db, user),
       this.db.select().from(interviewResponses).where(owned(interviewResponses, user)).orderBy(asc(interviewResponses.version)),
       loadActivities(this.db, user),
+      loadBodyScans(this.db, user),
     ]);
     return exportSchema.parse({
       exportedAt: new Date().toISOString(),
@@ -42,6 +44,7 @@ export class AccountService {
       checkIns,
       meals,
       activities,
+      bodyScans,
       coachMessages: messages.map(toCoachMessage),
       coachNotes: notes.map(toCoachNote),
       proposals: proposals.map(toCoachProposal),
@@ -52,9 +55,10 @@ export class AccountService {
 
   /**
    * Exclui o tenant inteiro; FKs com ON DELETE CASCADE removem usuário, sessões e todo dado de domínio.
-   * TODO: quando houver objetos no R2 (fotos com opt-in), removê-los antes (stored_objects).
+   * As fotos saem antes: sem a linha no banco não haveria como achar o arquivo depois.
    */
   async delete(user: AuthUser): Promise<void> {
+    await this.photos.deleteAll(user);
     await this.db.transaction(async (tx) => {
       const [row] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, user.userId), eq(users.tenantId, user.tenantId)));
       if (!row) throw new NotFoundException('Conta não encontrada.');

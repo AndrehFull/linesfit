@@ -492,7 +492,7 @@ export function muscleGeometries(p: BodyProportions, l: BodyLayout): Map<MuscleG
   for (const patch of musclePatches(p, l)) {
     const piece = pieces.find((x) => x.segment === patch.segment && (patch.segment === 'torso' || x.side === patch.side));
     if (!piece) continue;
-    const g = patchGeometry(ringsOf(patch.segment), patch).applyMatrix4(piece.matrix);
+    const g = patchGeometry(ringsOf(patch.segment), { ...patch, bulge: patch.bulge * p.definition }).applyMatrix4(piece.matrix);
     const list = byMuscle.get(patch.muscle) ?? [];
     list.push(g);
     byMuscle.set(patch.muscle, list);

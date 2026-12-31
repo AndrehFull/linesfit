@@ -5,7 +5,8 @@ import {
   formatShortDate, localIsoDate, parseDecimal,
 } from '@/lib/format';
 import { COLORS, lineVisual, musclesSummary, muscleVisual } from '@/lib/muscles';
-import { circumferenceToEllipse, deriveProportions, effectiveMeasurements, estimateMeasurement, lerpProportions, DISPLAY_HEIGHT } from '@/lib/body-proportions';
+import { estimateMeasurement } from '@linesfit/contracts';
+import { circumferenceToEllipse, deriveProportions, effectiveMeasurements, lerpProportions, DISPLAY_HEIGHT } from '@/lib/body-proportions';
 import { ema, extent, normalize } from '@/lib/series';
 
 describe('formatação pt-BR', () => {

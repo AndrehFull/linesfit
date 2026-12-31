@@ -47,6 +47,12 @@ export function PerfilScreen() {
     invalidate: ['consents'],
     onSuccess: (c) => toast.show(c.decision === 'granted' ? 'Análise por IA permitida' : 'Análise por IA revogada', 'success'),
   });
+  const photoGranted = consents.data?.find((c) => c.purpose === 'photo_storage')?.decision === 'granted';
+  const [confirmPhotos, setConfirmPhotos] = useState(false);
+  const photoConsent = useMutation((api, decision: 'granted' | 'revoked') => api.consent({ purpose: 'photo_storage', decision, documentVersion: '1.0' }), {
+    invalidate: ['consents', 'bodyScans', 'bodyTimeline'],
+    onSuccess: (c) => { setConfirmPhotos(false); toast.show(c.decision === 'granted' ? 'As próximas fotos serão guardadas.' : 'Fotos apagadas. Os resultados continuam.', 'success'); },
+  });
   const aiConsent = consents.data?.find((c) => c.purpose === 'ai_analysis') ?? null;
   const aiGranted = aiConsent?.decision === 'granted';
 
@@ -130,6 +136,26 @@ export function PerfilScreen() {
                 )}
               </div>
             )}
+            <div className="row-between">
+              <div className="row grow">
+                <span className="icon-box icon-box--violet"><Icon name="camera" /></span>
+                <div className="grow">
+                  <p className="small">Fotos da evolução</p>
+                  <p className="tiny faint">Guardadas em espaço privado, só para você comparar.</p>
+                </div>
+              </div>
+              {consents.data ? <span className={`pill ${photoGranted ? 'pill--on_track' : ''}`}>{photoGranted ? 'guardando' : 'não guarda'}</span> : null}
+            </div>
+            {confirmPhotos ? <p className="small">Isso apaga agora todas as suas fotos, sem volta. Os números das avaliações ficam.</p> : null}
+            {consents.data ? (
+              <div className="row">
+                {!photoGranted ? <Button variant="secondary" size="sm" className="grow" loading={photoConsent.pending} onClick={() => photoConsent.run('granted').catch((e) => toast.show(friendlyError(e), 'error'))}>Permitir guardar</Button>
+                  : confirmPhotos ? <>
+                    <Button variant="ghost" size="sm" className="grow" onClick={() => setConfirmPhotos(false)}>Cancelar</Button>
+                    <Button variant="danger" size="sm" className="grow" loading={photoConsent.pending} onClick={() => photoConsent.run('revoked').catch((e) => toast.show(friendlyError(e), 'error'))}>Apagar todas</Button>
+                  </> : <Button variant="ghost" size="sm" className="grow" onClick={() => setConfirmPhotos(true)}>Parar de guardar e apagar</Button>}
+              </div>
+            ) : null}
             <hr className="divider" />
             <Button variant="secondary" icon="download" block loading={exp.pending} onClick={() => exp.run().catch((e) => toast.show(friendlyError(e), 'error'))}>Exportar meus dados (JSON)</Button>
             <Button variant="secondary" icon="logout" block loading={logout.pending} onClick={() => logout.run().catch((e) => toast.show(friendlyError(e), 'error'))}>Sair</Button>

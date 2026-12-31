@@ -27,6 +27,16 @@ Fotos corporais, peso, medidas, restrições, dores e hábitos alimentares são 
 
 URLs de acesso são assinadas, curtas e geradas sob autorização. Buckets não são públicos. Criptografia at-rest e TLS são obrigatórios.
 
+### Avaliação corporal (implementado)
+
+- O rosto é coberto no aparelho, antes do envio; a foto original não sai dele. Quem confirma a posição da tarja é a pessoa.
+- A API remove EXIF e qualquer dado depois do fim da imagem. Só para maiores de 18 anos.
+- A análise usa um modelo da OpenAI (GPT) por meio do kie.ai: três leituras da mesma foto, e só entra a medida que se repete.
+- `ai_analysis` libera o envio ao provedor de IA; `photo_storage` libera guardar. Sem o segundo, a foto é descartada após a análise.
+- As fotos não têm endereço público nem assinado: saem só por `GET /v1/body/photos/:id`, para o dono logado, sem cache.
+- Retirar `photo_storage`, apagar a avaliação ou excluir a conta apaga os arquivos. A cópia do banco não contém fotos.
+- O provedor pode recusar fotos corporais. A recusa não é repetida nem contornada: ficam as fotos (se autorizadas) e as medidas de fita.
+
 ## Consentimento
 
 Registrar versão do texto, finalidade, decisão, data e origem. Revogar consentimento deve interromper novos tratamentos dependentes dele e iniciar a exclusão aplicável. Mudança material de finalidade exige novo consentimento.

@@ -20,6 +20,7 @@
     "@nestjs/platform-express": "^11.1.28",
     "@nestjs/schedule": "^12.0.5",
     "@swc/core": "^1.16.32",
+    "aws4fetch": "^1.0.20",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.4.2",
     "reflect-metadata": "^0.2.2",

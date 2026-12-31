@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { safeErrorMessage } from '../common/safe-error.js';
+import { ObjectStorage } from '../storage/object-storage.js';
 import { AppConfig } from '../config/app-config.js';
 
 const KEEP = { daily: 14, update: 5 } as const;
@@ -12,16 +13,26 @@ const KEEP = { daily: 14, update: 5 } as const;
 @Injectable()
 export class BackupService {
   private readonly logger = new Logger('Backup');
-  constructor(private readonly config: AppConfig) {}
+  constructor(private readonly config: AppConfig, private readonly storage: ObjectStorage) {}
 
   @Cron('30 3 * * *', { name: 'linesfit-backup', timeZone: 'America/Sao_Paulo', waitForCompletion: true })
   async daily(): Promise<void> {
     if (!this.config.backupDir) return;
     try {
-      this.logger.log(`cópia diária: ${await this.create('daily')}`);
+      const name = await this.create('daily');
+      this.logger.log(`cópia diária: ${name}${await this.copyOffsite(name) ? ' (também no R2)' : ''}`);
     } catch (error) {
       this.logger.error(`cópia diária falhou: ${safeErrorMessage(error)}`);
     }
+  }
+
+  /** Segunda cópia fora da VPS, com a mesma retenção. */
+  private async copyOffsite(name: string): Promise<boolean> {
+    if (!this.storage.remote) return false;
+    await this.storage.put('s3', `backups/${name}`, await readFile(path.join(this.config.backupDir!, name)), 'application/octet-stream');
+    const old = (await this.storage.listRemote('backups/')).sort().reverse().slice(KEEP.daily);
+    for (const key of old) await this.storage.remove('s3', key);
+    return true;
   }
 
   async create(kind: keyof typeof KEEP): Promise<string> {

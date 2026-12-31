@@ -422,3 +422,48 @@ button.quick-log__text { color: var(--text-3); }
 
 .cardio-row { display: flex; align-items: center; gap: var(--s-3); }
 .list + .cardio-row { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+
+/* Avaliação corporal */
+.scan-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
+.scan-slot { display: flex; flex-direction: column; gap: 4px; }
+.scan-slot__btn {
+  position: relative; aspect-ratio: 3 / 5; width: 100%; padding: 0; overflow: hidden; border-radius: 14px; cursor: pointer;
+  display: grid; place-items: center; color: var(--text-2); background: var(--surface-2); border: 1px dashed rgba(255, 255, 255, 0.22);
+}
+.scan-slot__btn.has-img { border-style: solid; }
+.scan-slot__btn img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-slot__btn .icon, .scan-slot__btn > svg:last-child { position: absolute; bottom: 10px; }
+.scan-pose { height: 72%; margin-bottom: 18%; fill: rgba(255, 255, 255, 0.1); }
+.scan-check { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3); border-radius: 14px; background: var(--surface-2); cursor: pointer; }
+.scan-check input { width: 22px; height: 22px; flex: none; accent-color: var(--cyan); }
+.scan-check > span { display: flex; flex-direction: column; gap: 2px; }
+.face-cover { position: relative; align-self: center; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; border-radius: 14px; touch-action: none; cursor: grab; }
+.face-cover img { display: block; max-width: 100%; max-height: 56vh; user-select: none; }
+.face-cover span { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: #111; outline: 2px solid var(--cyan); pointer-events: none; }
+.scan-fat { font-size: 2.75rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.scan-fat small { font-size: 1.25rem; color: var(--text-2); margin-left: 2px; }
+.scan-compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+.scan-compare--one { grid-template-columns: minmax(0, 260px); justify-content: center; }
+.scan-compare figure { margin: 0; min-width: 0; }
+.scan-compare img { width: 100%; aspect-ratio: 3 / 5; object-fit: cover; border-radius: 14px; background: var(--surface-2); display: block; }
+.scan-compare figcaption { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+/* cobrindo o rosto: só os botões da tarja */
+.flow:has(.face-cover) .flow__foot, .sheet:has(.face-cover) .sheet__foot { display: none; }
+
+/* Linha do tempo */
+.tl, .tl-events { list-style: none; padding: 0; margin: 0; }
+.tl li { position: relative; padding-left: 20px; }
+.tl li::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+.tl li::after { content: ''; position: absolute; left: 0; bottom: calc(50% - 5px); width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); }
+.tl-year { font-size: var(--fs-14); color: var(--text-2); font-weight: 600; padding: var(--s-2) 0 0; }
+.tl li:has(.tl-year)::after { bottom: calc(50% - 18px); }
+.tl-day { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 56px; padding: var(--s-3) 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tl-day > svg { flex: none; color: var(--text-3); }
+.tl-day img { width: 48px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--surface-2); flex: none; }
+.tl-day__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tl-day__date { font-weight: 600; }
+.tl-event { display: flex; gap: 6px; align-items: flex-start; }
+.tl-event svg { flex: none; margin-top: 2px; }
+.tl-events { display: flex; flex-direction: column; gap: var(--s-2); }
+.tl-photo { width: 100%; max-height: 62vh; object-fit: contain; border-radius: 16px; background: var(--surface-2); display: block; }
+.tl-scan { padding-top: var(--s-4); border-top: 1px solid var(--border); }

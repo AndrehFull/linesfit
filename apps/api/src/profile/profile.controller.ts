@@ -6,11 +6,12 @@ import {
 import { CurrentUser } from '../auth/decorators.js';
 import type { AuthUser } from '../common/types.js';
 import { zodPipe } from '../common/zod-validation.pipe.js';
+import { PhotosService } from '../storage/photos.service.js';
 import { ProfileService } from './profile.service.js';
 
 @Controller()
 export class ProfileController {
-  constructor(private readonly profile: ProfileService) {}
+  constructor(private readonly profile: ProfileService, private readonly photos: PhotosService) {}
 
   @Get('profile')
   async get(@CurrentUser() user: AuthUser): Promise<Profile> {
@@ -24,7 +25,10 @@ export class ProfileController {
 
   @Post('consents')
   async consent(@CurrentUser() user: AuthUser, @Body(zodPipe(consentRequestSchema)) body: ConsentRequest): Promise<Consent> {
-    return consentSchema.parse(await this.profile.recordConsent(user, body));
+    const consent = await this.profile.recordConsent(user, body);
+    // retirar a permissão de guardar apaga o que já foi guardado
+    if (body.purpose === 'photo_storage' && body.decision !== 'granted') await this.photos.deleteAll(user);
+    return consentSchema.parse(consent);
   }
 
   /** Estado atual: última decisão por finalidade (finalidades nunca decididas ficam de fora). */

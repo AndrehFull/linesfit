@@ -9,6 +9,7 @@ import { analyzeMealPhoto } from './meal-analysis.js';
 import { screenUserText } from './safety.js';
 import { createOpenRouterClient } from './llm/openrouter.js';
 import { createKieClient } from './llm/kie.js';
+export { createKieGptClient } from './llm/kie-gpt.js';
 import { createMockLlm } from './llm/mock.js';
 import { runCoachAgent } from './coach/agent.js';
 import { COACH_PROMPT_VERSION } from './coach/prompts.js';
@@ -48,3 +49,5 @@ export const engine: EngineApi = {
   screenUserText,
   createOpenRouterClient, createKieClient, createMockLlm, runCoachAgent, COACH_PROMPT_VERSION,
 };
+export { analyzeBodyPhotos, BODY_PROMPT_VERSION, buildScanResult, calorieProposal, combineBodyFat, laggingProposals, measurementsFromReading, mergeReadings, photosOnlyResult, tapeBodyFat } from './body-scan.js';
+export { buildTimeline, type TimelineInput } from './timeline.js';

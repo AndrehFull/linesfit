@@ -33,7 +33,7 @@ COPY packages/engine/src packages/engine/src
 COPY --from=build /app/apps/web/.next/standalone /web
 COPY --from=build /app/apps/web/.next/static /web/apps/web/.next/static
 COPY --from=build /app/apps/web/public /web/apps/web/public
-RUN mkdir -p /backups /updates && chown node:node /backups /updates
+RUN mkdir -p /backups /updates /photos && chown node:node /backups /updates /photos
 ARG APP_VERSION=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 APP_VERSION=$APP_VERSION
 USER node

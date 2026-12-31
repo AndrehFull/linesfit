@@ -1,3 +1,4 @@
+import type { TimelineDay, BodyScan, CreateBodyScanRequest } from '@linesfit/contracts';
 import type {
   BodyInsights, CheckIn, CheckInRequest, CoachMessage, CoachNote, CoachProposal, CompleteWorkoutRequest,
   Consent, ConsentRequest, ConsentState, CreateMealRequest, DecideProposalResponse, Exercise, ExportBundle, Food, HealthResponse,
@@ -65,6 +66,10 @@ export interface LinesFitApi {
   notes(): Promise<CoachNote[]>;
   deleteNote(id: string): Promise<void>;
   weeklyReview(): Promise<SendCoachMessageResponse>;
+  timeline(): Promise<TimelineDay[]>;
+  createBodyScan(body: CreateBodyScanRequest): Promise<BodyScan>;
+  listBodyScans(): Promise<BodyScan[]>;
+  deleteBodyScan(id: string): Promise<void>;
   export(): Promise<ExportBundle>;
   deleteAccount(): Promise<void>;
   updateMe(body: UpdateMeRequest): Promise<Me>;

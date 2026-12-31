@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -77,16 +77,21 @@ export const aiUsageLog = pgTable('ai_usage_log', {
 export const storedObjects = pgTable('stored_objects', {
   id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   objectKey: text('object_key').notNull(), purpose: text('purpose').notNull(), mimeType: text('mime_type').notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }), deletedAt: timestamp('deleted_at', { withTimezone: true }), ...timestamps,
-}, (table) => [uniqueIndex('stored_objects_key_uidx').on(table.objectKey)]);
+  expiresAt: timestamp('expires_at', { withTimezone: true }), deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  /** onde está o arquivo: disk (volume da VPS) ou s3 (R2) */
+  storage: text('storage').default('disk').notNull(), view: text('view'),
+  bodyScanId: uuid('body_scan_id').references((): AnyPgColumn => bodyScans.id, { onDelete: 'cascade' }), ...timestamps,
+}, (table) => [uniqueIndex('stored_objects_key_uidx').on(table.objectKey), index('stored_objects_scan_idx').on(table.bodyScanId)]);
 
 export const bodyScans = pgTable('body_scans', {
   id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   aiRunId: uuid('ai_run_id').references(() => aiUsageLog.id, { onDelete: 'set null' }), confidence: confidenceLevel('confidence'),
   result: jsonb('result').notNull(), requiresReview: boolean('requires_review').default(true).notNull(),
-  reviewedAt: timestamp('reviewed_at', { withTimezone: true }), ...timestamps,
-});
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  /** dia local do usuário */
+  date: date('date', { mode: 'string' }).notNull(), ...timestamps,
+}, (table) => [index('body_scans_user_date_idx').on(table.userId, table.date)]);
 
 export const generatedPlans = pgTable('generated_plans', {
   id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
