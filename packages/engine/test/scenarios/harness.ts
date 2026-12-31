@@ -48,6 +48,12 @@ export function memoryTools(h: HistoryInput, metrics: () => { signals: StatusSig
   const since = (days: number) => h.now.getTime() - days * 86_400_000;
   return {
     proposals, notes, flags,
+    async getMenu() { return []; },
+    async draftMenuChange() { return { ok: false as const, error: 'sem cardápio neste teste' }; },
+    async getMealHistory() { return { daysLogged: 0, avgKcal: null, avgProteinG: null, days: [], topFoods: [] }; },
+    async findMeal() { return null; },
+    async logProgress() { return { id: 'progress', updated: false }; },
+    async logCheckIn() { return { missing: ['sono'] }; },
     async logMeal() { return { id: 'meal', duplicate: false }; },
     async getRecentWorkouts({ limit }) {
       return [...completedWorkouts(h.workouts)].reverse().slice(0, limit);

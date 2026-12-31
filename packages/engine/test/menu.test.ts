@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatPortion, menuSlotSchema, portionUnit, type NutritionTargets } from '@linesfit/contracts';
-import { buildMenu, createMockLlm, describeMeal, foodExclusions, FOODS, parseMealText, type MenuInput } from '../src/index.js';
+import { buildMenu, createMockLlm, draftMenuChange, isFoodAvoided, describeMeal, foodExclusions, FOODS, parseMealText, type MenuInput } from '../src/index.js';
 import { MENU_FOOD_IDS, MENU_RULE_COUNT } from '../src/menu.js';
 
 const T = (energyKcal: number, proteinGrams: number, carbohydrateGrams: number, fatGrams: number): NutritionTargets =>
@@ -117,5 +117,62 @@ describe('texto livre', () => {
     const off = await describeMeal({ llm: null, text: '2 ovos e pastrami' });
     expect(off.analysis.items).toHaveLength(1);
     expect(off.analysis.message).toContain('pastrami');
+  });
+});
+
+describe('mudanças combinadas com o coach', () => {
+  const today = '2026-12-25';
+  const input = (extra: Partial<MenuInput> = {}) => (date: string): MenuInput => ({ ...base, ...extra, date });
+  const draft = (r: Parameters<typeof draftMenuChange>[0], extra: Partial<MenuInput> = {}) => draftMenuChange(r, today, input(extra));
+  const ok = (r: ReturnType<typeof draft>) => { if (!r.ok) throw new Error(r.error); return r; };
+
+  it('ajusta as quantidades livres à meta e respeita as que ele escolheu', () => {
+    const d = ok(draft({ changes: [{ mealType: 'dinner', date: '2026-12-27', title: 'Omelete com pão', foods: [{ name: 'omelete' }, { name: 'pão francês' }, { name: 'queijo minas' }, { name: 'banana prata' }] }] }));
+    const [m] = d.meals;
+    expect(Math.abs(m!.kcal / m!.goalKcal - 1)).toBeLessThan(0.25);
+    expect(m!.before).toBeTruthy();
+    const f = ok(draft({ changes: [{ mealType: 'breakfast', date: null, title: 'Ovos e pão', foods: [{ name: 'ovo cozido', grams: 150 }, { name: 'pão francês' }] }] }));
+    expect(f.payload.changes[0]!.items[0]).toMatchObject({ foodId: 'ovo-cozido', grams: 150, fixed: true });
+    expect(f.payload.changes[0]!.items[1]!.fixed).toBe(false);
+  });
+
+  it('a troca do dia vale mais que a de sempre, e some quando vira restrição', () => {
+    const change = (date: string | null, name: string) => ({ ...ok(draft({ changes: [{ mealType: 'dinner', date, title: name, foods: [{ name }] }] })).payload.changes[0]!, id: `${date}` });
+    const custom = [change(null, 'omelete'), change('2026-12-26', 'macarrão cozido')];
+    const dinner = (date: string, extra = {}) => buildMenu({ ...base, date, custom, ...extra }).slots.find((s) => s.mealType === 'dinner')!;
+    expect(dinner('2026-12-26')).toMatchObject({ custom: { scope: 'day' } });
+    expect(dinner('2026-12-26').options[0]!.title).toBe('macarrão cozido');
+    expect(dinner('2026-12-27')).toMatchObject({ custom: { scope: 'always' } });
+    expect(dinner('2026-12-27').options.length).toBeGreaterThan(1);
+    expect(dinner('2026-12-27', { restrictions: 'alergia a ovo' }).custom).toBeUndefined();
+    menuSlotSchema.shape.options.parse(dinner('2026-12-27').options);
+  });
+
+  it('a mesma refeição não muda de tamanho a cada leitura', () => {
+    const c = ok(draft({ changes: [{ mealType: 'lunch', date: null, title: 'Lasanha', foods: [{ name: 'lasanha da casa', estimate: { grams: 300, energyKcal: 450, proteinGrams: 25, carbohydrateGrams: 40, fatGrams: 20 } }, { name: 'arroz branco' }] }] })).payload.changes[0]!;
+    const o = buildMenu({ ...base, date: '2026-12-26', custom: [{ ...c, id: 'x' }] }).slots.find((s) => s.mealType === 'lunch')!.options[0]!;
+    expect(o.energyKcal).toBe(c.energyKcal);
+  });
+
+  it('recusa o que não dá para fazer, com o motivo', () => {
+    const err = (r: Parameters<typeof draft>[0], extra = {}) => { const d = draft(r, extra); return d.ok ? null : d.error; };
+    const one = (mealType: 'dinner' | 'supper', date: string | null, name = 'omelete') => ({ changes: [{ mealType, date, title: 'x1', foods: [{ name }] }] });
+    expect(err(one('dinner', '2026-12-24'))).toContain('entre hoje');
+    expect(err(one('supper', null))).toContain('não tem supper');
+    expect(err({ ...one('supper', null), mealsPerDay: 5 })).toBeNull();
+    expect(err(one('dinner', null, 'zzqx prato'))).toContain('estimate');
+    expect(err(one('dinner', null, 'filé de tilápia'), { restrictions: 'não como peixe' })).toContain('evita');
+    expect(err({ resets: [{ mealType: null, date: null }] })).toContain('automático');
+    expect(err({ mealsPerDay: 4 })).toContain('já tem 4');
+    expect(err({})).toContain('nada para mudar');
+    expect(err(one('dinner', today), { eaten: [{ mealType: 'dinner', energyKcal: 800, proteinGrams: 40, carbohydrateGrams: 80, fatGrams: 20 }] })).toContain('já registrou');
+  });
+
+  it('restrição também vale para alimento fora do cardápio automático', () => {
+    expect(isFoodAvoided({ name: 'Salmão grelhado' }, 'não como peixe')).toBe(true);
+    expect(isFoodAvoided({ name: 'Whey protein' }, 'intolerância a lactose')).toBe(true);
+    expect(isFoodAvoided({ name: 'Leite de coco' }, 'sem lactose')).toBe(false);
+    expect(isFoodAvoided({ name: 'Pizza' }, 'celíaco')).toBe(true);
+    expect(isFoodAvoided({ name: 'Arroz' }, 'não como peixe')).toBe(false);
   });
 });

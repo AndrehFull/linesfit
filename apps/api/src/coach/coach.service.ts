@@ -5,16 +5,16 @@ import {
   type Meal, type NutritionTargets, type ProposalPayload, type TrainingPlan, type Workout,
 } from '@linesfit/contracts';
 import {
-  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, ne, workouts, type Database, type SQL,
+  and, asc, coachMessages, coachNotes, coachProposals, count, desc, eq, gte, inArray, isNull, lt, meals, ne, workoutSets, workouts, type Database, type SQL,
 } from '@linesfit/database';
 import {
-  activityBonusKcal, adjustDayForCheckIn, applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, generateTrainingPlan, runCoachAgent, todayWorkoutDay, withActivityBonus,
+  activityBonusKcal, adjustDayForCheckIn, applyProposalToPlan, computeMuscleStates, computeStatusSignals, detectAlerts, energyFloorKcal, findExercise, generateTrainingPlan, runCoachAgent, todayWorkoutDay, withActivityBonus,
   type CoachContext, type HistoryInput,
 } from '@linesfit/engine';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { LlmRegistry } from '../ai/llm.registry.js';
 import { validateImageBase64 } from '../common/image.js';
-import { daysAgo, localDate } from '../common/time.js';
+import { daysAgo, localDate, localInstant } from '../common/time.js';
 import { isUniqueViolation } from '../common/errors.js';
 import { safeErrorText } from '../common/safe-error.js';
 import type { AuthUser } from '../common/types.js';
@@ -23,11 +23,12 @@ import { InjectDb } from '../database/database.module.js';
 import { toCoachMessage, toCoachNote, toCoachProposal } from '../domain/mappers.js';
 import { requireAiConsent } from '../domain/consent.js';
 import { sumTotals } from '../domain/nutrition-math.js';
-import { findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, owned } from '../domain/queries.js';
+import { findCheckInByDate, findUser, latestInterview, loadBodyScans, loadProgress, loadWorkouts, owned } from '../domain/queries.js';
 import { KeyedMutex } from '../common/keyed-mutex.js';
 import { ActivitiesService } from '../activities/activities.module.js';
 import { cardioFor } from '../activities/cardio.js';
 import { HistoryService } from '../history/history.service.js';
+import { MenuService } from '../plans/menu.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { ProfileService } from '../profile/profile.service.js';
 import { compactMeal, CoachToolsFactory } from './coach-tools.factory.js';
@@ -85,6 +86,7 @@ export class CoachService {
     private readonly plans: PlansService,
     private readonly profile: ProfileService,
     private readonly activities: ActivitiesService,
+    private readonly menus: MenuService,
   ) {}
 
   /* ------------------------------------------------------------------ */
@@ -339,6 +341,7 @@ export class CoachService {
    * - nutrition_target → novas metas (energia/proteína; carbo recalculado);
    * - log_activity → registra a atividade que o usuário contou;
    * - today_workout → inicia um treino avulso, só de hoje;
+   * - menu_change → trocas no cardápio e/ou refeições por dia; delete_meal → apaga a refeição; log_workout → treino já feito;
    * - none/other → só registra o aceite.
    */
   async acceptProposal(user: AuthUser, id: string): Promise<DecideProposalResponse> {
@@ -385,6 +388,18 @@ export class CoachService {
       await this.activities.create(user, activity);
     } else if (payload.type === 'today_workout') {
       workoutId = await this.startTodayWorkout(user, payload);
+    } else if (payload.type === 'menu_change') {
+      if (payload.mealsPerDay) {
+        const row = await latestInterview(this.db, user);
+        if (!row) throw new ConflictException('Complete a entrevista antes de aceitar propostas.');
+        await this.profile.put(user, { ...interviewSchema.parse(row.responses), mealsPerDay: payload.mealsPerDay });
+      }
+      await this.menus.apply(user, payload);
+    } else if (payload.type === 'delete_meal') {
+      const gone = await this.db.delete(meals).where(and(owned(meals, user), eq(meals.id, payload.mealId))).returning({ id: meals.id });
+      if (!gone.length) throw new ConflictException('Essa refeição já não existe mais.');
+    } else if (payload.type === 'log_workout') {
+      await this.logPastWorkout(user, payload);
     } else if (payload.type !== 'none') {
       const active = await this.plans.active(user);
       if (!active) throw new ConflictException('Não há plano de treino ativo para aplicar a proposta.');
@@ -425,6 +440,32 @@ export class CoachService {
       if (isUniqueViolation(error)) throw new ConflictException('Já existe um treino em andamento. Conclua-o antes de iniciar outro.');
       throw error;
     }
+  }
+
+  /** Treino já feito, contado na conversa: entra concluído no histórico, sem disparar outro comentário do coach. */
+  private async logPastWorkout(user: AuthUser, payload: Extract<ProposalPayload, { type: 'log_workout' }>): Promise<void> {
+    const noon = localInstant(user.timezone, payload.date, '12:00');
+    const done = await loadWorkouts(this.db, user, { status: 'completed', since: new Date(noon.getTime() - 86_400_000) });
+    const ids = new Set(payload.exercises.map((e) => e.exerciseId));
+    if (done.some((w) => localDate(user.timezone, new Date(w.startedAt)) === payload.date && w.sets.some((s) => ids.has(s.exerciseId)))) {
+      throw new ConflictException('Já existe um treino com esses exercícios registrado nesse dia.');
+    }
+    const active = await this.plans.active(user);
+    const inPlan = !!payload.dayKey && !!active?.content.days.some((d) => d.key === payload.dayKey);
+    const completedAt = new Date(Math.min(localInstant(user.timezone, payload.date, '19:00').getTime(), Date.now()));
+    const dayStart = localInstant(user.timezone, payload.date, '00:00').getTime();
+    const startedAt = new Date(Math.max(completedAt.getTime() - 3_600_000, dayStart));
+    await this.db.transaction(async (tx) => {
+      const [w] = await tx.insert(workouts).values({
+        tenantId: user.tenantId, userId: user.userId, generatedPlanId: inPlan ? active!.id : null, dayKey: inPlan ? payload.dayKey : null,
+        name: payload.name, status: 'completed', startedAt, completedAt, perceivedEffort: payload.perceivedEffort,
+        plannedExercises: [],
+      }).returning({ id: workouts.id });
+      await tx.insert(workoutSets).values(payload.exercises.flatMap((e, position) => e.sets.map((s, i) => ({
+        tenantId: user.tenantId, workoutId: w!.id, exerciseId: e.exerciseId, exerciseName: findExercise(e.exerciseId)?.name ?? e.exerciseId,
+        position, setNumber: i + 1, loadKg: s.loadKg, repetitions: s.repetitions, completedAt,
+      }))));
+    });
   }
 
   private async applyNutritionTarget(user: AuthUser, requestedKcal: number, proteinGrams: number, title: string): Promise<NutritionTargets> {

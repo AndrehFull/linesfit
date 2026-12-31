@@ -51,6 +51,13 @@ export class NutritionController {
     return nutritionWeekSchema.parse(await this.menus.week(user));
   }
 
+  /** Desfaz uma refeição combinada com o coach. */
+  @Delete('nutrition/menu-changes/:id')
+  @HttpCode(204)
+  resetMenuChange(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<void> {
+    return this.menus.reset(user, id);
+  }
+
   @Delete('meals/:id')
   @HttpCode(204)
   remove(@CurrentUser() user: AuthUser, @Param('id', UuidPipe) id: string): Promise<void> {

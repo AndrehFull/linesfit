@@ -41,10 +41,13 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 ## 4. Loop agêntico
 
 1. API monta `CoachContext` (perfil, plano ativo, sinais de status, alertas, notas de memória, últimas mensagens, resumo do dia).
-2. `runCoachAgent({ trigger, context, tools, llm, maxSteps: 6 })`.
+2. `runCoachAgent({ trigger, context, tools, llm, maxSteps: 7 })`.
 3. O LLM pode chamar ferramentas (tool calling, convertido pelo client de cada provedor):
-   - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_check_ins`, `log_meal` (registra direto o que o usuário contou que comeu), `search_exercises`, `get_active_plan`, `get_metrics`;
-   - escrita: `save_memory_note`, `create_proposal`, `flag_safety`.
+   - leitura: `get_recent_workouts`, `get_exercise_history`, `get_progress`, `get_nutrition_day`, `get_meal_history`, `get_menu`, `get_check_ins`, `search_exercises`, `get_active_plan`, `get_metrics`;
+   - registro direto do que o usuário contou: `log_meal`, `log_progress` (peso e medidas, um por dia), `log_check_in` (só hoje);
+   - propostas, que só valem com o aceite: `create_proposal`, `change_menu` (cardápio), `delete_meal`, `log_workout` (treino já feito);
+   - outras escritas: `save_memory_note`, `flag_safety`.
+   - argumentos nunca são obrigatórios e nulos ao mesmo tempo: o provedor descarta nulos (`change_menu` usa "always"/"all").
 4. Antes do LLM, `screenUserText` (engine) detecta sinais de risco (dor aguda, sintomas cardíacos, transtorno alimentar, autolesão). Severidade `urgent`/`blocking` → resposta de segurança fixa, flag salva, sem prescrição.
 5. Saída validada com zod; mensagens salvas em `coach_messages`; uso salvo em `ai_usage_log`.
 
@@ -56,6 +59,10 @@ O coach **nunca altera o plano sozinho**: mudanças viram `coach_proposals` que 
 - **Fim de bloco:** 6 semanas no mesmo plano → propor novo bloco.
 - **Aderência baixa:** < 60% dos treinos planejados em 2 semanas → propor plano com menos dias.
 - **Progressão dupla:** atingiu o topo da faixa de reps em todas as séries com RPE ≤ 8 → +2,5 kg (compostos) / +1 kg (isolados); senão manter.
+
+## 5b. Cardápio combinado com o coach
+
+O cardápio continua calculado na hora; só as trocas aceitas ficam em `menu_changes` (refeição + data, ou data nula = todos os dias; a do dia vale mais). A IA escolhe os alimentos; `draftMenuChange` acha cada um na tabela, recusa o que o usuário evita e calcula as quantidades livres para a meta. Quantidades ditas pelo usuário ficam fixas. Uma restrição nova desliga a troca que a contraria. "Desfazer" na tela ou pedir ao coach volta ao automático.
 
 ## 6. Sinais "estou no caminho?"
 

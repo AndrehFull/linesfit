@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -150,6 +150,13 @@ export const progressEntries = pgTable('progress_entries', {
 }, (table) => [index('progress_entries_user_recorded_idx').on(table.userId, table.recordedAt)]);
 
 /** Cardio e outras atividades fora do treino de força. */
+/** Refeições do cardápio combinadas com o coach; date nula = todos os dias. */
+export const menuChanges = pgTable('menu_changes', {
+  id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  mealType: mealType('meal_type').notNull(), date: date('date', { mode: 'string' }), title: text('title').notNull(), items: jsonb('items').notNull(), ...timestamps,
+}, (table) => [unique('menu_changes_user_meal_date_uq').on(table.userId, table.mealType, table.date).nullsNotDistinct()]);
+
 export const activities = pgTable('activities', {
   id: uuid('id').primaryKey().defaultRandom(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

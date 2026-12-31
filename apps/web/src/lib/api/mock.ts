@@ -772,7 +772,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       if (p.payload.type === 'nutrition_target' && s.targets) {
         s.targets = { ...s.targets, energyKcal: p.payload.energyKcal, proteinGrams: p.payload.proteinGrams, carbohydrateGrams: Math.max(0, Math.round((p.payload.energyKcal - p.payload.proteinGrams * 4 - s.targets.fatGrams * 9) / 4)), explanation: `Meta ajustada pelo coach: ${p.title}.` };
         targets = s.targets;
-      } else if (active && p.payload.type !== 'none') {
+      } else if (active && !['none', 'log_activity', 'menu_change', 'delete_meal', 'log_workout'].includes(p.payload.type)) {
         let content = active.content;
         if (p.payload.type === 'new_block' || p.payload.type === 'reduce_days') {
           const iv = s.profile.interview;
@@ -1066,6 +1066,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       return { targets: s.targets, days, notes: [] };
     }),
 
+    resetMenuChange: () => run(() => { authed(); return fail(404, 'Not Found', 'Essa refeição já está no cardápio automático.'); }),
     aiStatus: () => run(() => { authed(); return { provider: null, state: 'off' as const, credits: null, usd: null }; }),
     updateStatus: () => run(() => { authed(); return { current: 'demo', latest: null, available: false, canUpdate: false, notes: '', phase: 'idle' as const }; }),
     applyUpdate: () => run(() => { authed(); return fail(409, 'Conflict', 'O app já está na versão mais nova.'); }),
@@ -1178,7 +1179,7 @@ export function createMockApi(options: MockApiOptions = {}): LinesFitApi & { _st
       const s = authed();
       return {
         exportedAt: iso(now()), me: s.me, profile: s.profile, plans: s.plans, workouts: s.workouts, progress: s.progress,
-        checkIns: s.checkIns, meals: s.meals, activities: s.activities ?? [], bodyScans: s.bodyScans ?? [], coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
+        checkIns: s.checkIns, meals: s.meals, activities: s.activities ?? [], bodyScans: s.bodyScans ?? [], menuChanges: [], coachMessages: s.messages, coachNotes: s.notes, proposals: s.proposals,
         consents: s.consents.map((c) => ({ purpose: c.purpose, decision: c.decision, documentVersion: c.documentVersion ?? '1.0', decidedAt: c.decidedAt ?? s.me.createdAt })),
         profileVersions: s.profile.interview ? [s.profile] : [],
       };

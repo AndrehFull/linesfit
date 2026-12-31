@@ -137,6 +137,7 @@ export function createHttpApi(options: HttpApiOptions = {}): LinesFitApi {
     describeMeal: (b) => call('describeMeal', mealAnalysisSchema, { body: describeMealRequestSchema.parse(b) }),
     nutritionMenu: () => call('nutritionMenu', nutritionMenuSchema),
     nutritionWeek: () => call('nutritionWeek', nutritionWeekSchema),
+    resetMenuChange: (id) => callVoid('resetMenuChange', { params: { id } }),
     aiStatus: (refresh) => call('aiStatus', aiStatusSchema, { query: { refresh: refresh ? '1' : undefined } }),
     updateStatus: (refresh) => call('updateStatus', updateStatusSchema, { query: { refresh: refresh ? '1' : undefined } }),
     applyUpdate: () => call('applyUpdate', updateStatusSchema, { body: {} }),

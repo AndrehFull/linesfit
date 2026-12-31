@@ -720,8 +720,9 @@ async function userMessage(ctx: CoachContext, tools: CoachToolHandlers, state: T
     }
   }
 
-  if (has(/\b(dieta|comer|comida|caloria|calorias|kcal|proteina|carbo|carboidrato|macro|macros|fome|refeicao|lanche)\b/) && !weightQ) {
+  if (has(/\b(dieta|cardapio|comer|comida|caloria|calorias|kcal|proteina|carbo|carboidrato|macro|macros|fome|refeicao|lanche)\b/) && !weightQ) {
     const rem = nutritionRemaining(ctx);
+    if (has(/\b(troc\w+|mud\w+|mont\w+|fix\w+)\b/)) parts.push('Estou sem a IA agora, então não consigo mudar o cardápio pela conversa. Em **Dieta**, toque em **Trocar** na refeição para ver outras opções.');
     parts.push(rem ? `${rem} Distribua a proteína em 3–5 refeições (ex.: ovos, frango, iogurte, feijão).` : 'Defina suas metas de nutrição no app para eu acompanhar calorias e proteína.');
   }
   if (has(/\b(desanimad\w*|sem vontade|preguica|desmotivad\w*|motivacao|desistir|cansei)\b/)) {

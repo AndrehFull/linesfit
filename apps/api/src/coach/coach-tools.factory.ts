@@ -1,18 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import {
-  and, asc, checkIns, coachMessages, coachNotes, coachProposals, count, eq, safetyFlags, sql, workouts, type AnyPgColumn, type Database, type SQL,
+  and, asc, checkIns, desc, coachMessages, coachNotes, coachProposals, count, eq, gte, lte, meals, progressEntries, safetyFlags, sql, workouts, type AnyPgColumn, type Database, type SQL,
 } from '@linesfit/database';
 import type { Meal, MealType } from '@linesfit/contracts';
-import { estimateOneRepMax, summarizePeriods, type HistoryHit } from '@linesfit/engine';
+import { estimateOneRepMax, normalizeText, summarizePeriods, type HistoryHit } from '@linesfit/engine';
 import { daysAgo, localDate, localInstant } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { InjectDb } from '../database/database.module.js';
 import { MenuService } from '../plans/menu.service.js';
 import { PlansService } from '../plans/plans.service.js';
+import { toCheckIn } from '../domain/mappers.js';
 import { insertMeal } from '../domain/meal-store.js';
 import { sumTotals } from '../domain/nutrition-math.js';
 import {
-  activeTrainingPlan, loadActivities, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
+  activeTrainingPlan, findCheckInByDate, loadActivities, loadCheckIns, loadMeals, loadProgress, loadWorkouts, owned,
 } from '../domain/queries.js';
 import type { CoachToolHandlers } from '../engine/engine-types.js';
 
@@ -96,6 +97,75 @@ export class CoachToolsFactory {
         const meal = await insertMeal(db, user, { eatenAt: new Date(Math.min(at.getTime(), Date.now())), mealType, source, items, replacesId: replacesMealId });
         if (!meal) throw new Error('a refeição a corrigir não existe mais');
         return { id: meal.id, duplicate: false };
+      },
+      getMenu: async ({ days }) => (await this.menus.week(user)).days.slice(0, days).map((d) => ({
+        date: d.date,
+        meals: d.slots.map((s) => {
+          const o = s.options[0];
+          return { meal: s.mealType, status: s.status, custom: s.custom?.scope ?? null, title: o?.title ?? null, kcal: o?.energyKcal ?? null, proteinG: o?.proteinGrams ?? null, items: (o?.items ?? []).map((i) => `${i.portionDescription} ${i.name}`) };
+        }),
+      })),
+      draftMenuChange: async (request) => this.menus.draft(user, request),
+      getMealHistory: async ({ from, to, food }) => {
+        // folga de 1 dia no banco (fuso); o corte exato é feito pela data local
+        const local = (m: Meal) => localDate(user.timezone, new Date(m.eatenAt));
+        const list = (await loadMeals(db, user, { since: new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000) })).filter((m) => local(m) >= from && local(m) <= to);
+        const wanted = food && normalizeText(food);
+        const byDay = new Map<string, Meal[]>();
+        const names = new Map<string, number>();
+        for (const m of list) {
+          byDay.set(local(m), [...(byDay.get(local(m)) ?? []), m]);
+          for (const n of new Set(m.items.map((i) => i.name))) names.set(n, (names.get(n) ?? 0) + 1);
+        }
+        const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, ms]) => {
+          const t = sumTotals(ms);
+          return { date, kcal: Math.round(t.energyKcal), proteinG: Math.round(t.proteinGrams), meals: ms.filter((m) => !wanted || m.items.some((i) => normalizeText(i.name).includes(wanted))).map(compactMeal) };
+        });
+        const avg = (k: 'kcal' | 'proteinG') => (days.length ? Math.round(days.reduce((s, d) => s + d[k], 0) / days.length) : null);
+        return {
+          daysLogged: days.length, avgKcal: avg('kcal'), avgProteinG: avg('proteinG'), days,
+          topFoods: [...names].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, times]) => ({ name, times })),
+        };
+      },
+      findMeal: async ({ id }) => {
+        const [row] = await db.select({ at: meals.eatenAt }).from(meals).where(and(owned(meals, user), eq(meals.id, id))).limit(1);
+        if (!row) return null;
+        const date = localDate(user.timezone, row.at);
+        const meal = (await loadMeals(db, user, { localDate: { date, timezone: user.timezone } })).find((m) => m.id === id);
+        return meal ? { ...compactMeal(meal), date } : null;
+      },
+      logProgress: async ({ date, weightKg, measurements, confirmed }) => {
+        const entries = await loadProgress(db, user, { limit: 60 });
+        const last = entries.find((p) => p.weightKg !== null && localDate(user.timezone, new Date(p.recordedAt)) !== date);
+        // "812" em vez de "81,2" estragaria tendência e metas
+        if (weightKg !== undefined && !confirmed && last?.weightKg && Math.abs(weightKg / last.weightKg - 1) > 0.08) return { suspicious: true as const, lastKg: last.weightKg };
+        const from = localInstant(user.timezone, date, '00:00');
+        const until = new Date(from.getTime() + 86_400_000 - 1);
+        const [same] = await db.select().from(progressEntries)
+          .where(and(owned(progressEntries, user), gte(progressEntries.recordedAt, from), lte(progressEntries.recordedAt, until))).orderBy(desc(progressEntries.recordedAt)).limit(1);
+        if (same) {
+          await db.update(progressEntries).set({ weightKg: weightKg ?? same.weightKg, measurements: { ...(same.measurements as object | null), ...measurements }, updatedAt: new Date() }).where(eq(progressEntries.id, same.id));
+          return { id: same.id, updated: true };
+        }
+        const recordedAt = date === localDate(user.timezone) ? new Date() : localInstant(user.timezone, date, '08:00');
+        const [row] = await db.insert(progressEntries).values({ tenantId: user.tenantId, userId: user.userId, recordedAt, weightKg: weightKg ?? null, measurements }).returning({ id: progressEntries.id });
+        return { id: row!.id, updated: false };
+      },
+      logCheckIn: async (input) => {
+        const date = localDate(user.timezone);
+        const current = await findCheckInByDate(db, user, date);
+        const need = { sleepQuality: 'sono', energy: 'energia', soreness: 'dor muscular' } as const;
+        const missing = (Object.keys(need) as Array<keyof typeof need>).filter((k) => input[k] === undefined && !current);
+        if (missing.length) return { missing: missing.map((k) => need[k]) };
+        const values = {
+          sleepQuality: (input.sleepQuality ?? current?.sleepQuality)!, sleepHours: input.sleepHours ?? current?.sleepHours ?? null,
+          energy: (input.energy ?? current?.energy)!, soreness: (input.soreness ?? current?.soreness)!, stress: input.stress ?? current?.stress ?? 3,
+          painLocations: input.painLocations ?? current?.painLocations ?? [], notes: input.notes ?? current?.notes ?? '',
+        };
+        // sem o evento de check-in: o coach já está respondendo a esta conversa
+        const [row] = await db.insert(checkIns).values({ tenantId: user.tenantId, userId: user.userId, date, ...values })
+          .onConflictDoUpdate({ target: [checkIns.userId, checkIns.date], set: { ...values, updatedAt: new Date() } }).returning();
+        return { checkIn: toCheckIn(row!) };
       },
       getCheckIns: async ({ days }) => loadCheckIns(db, user, { sinceDate: localDate(user.timezone, daysAgo(days)) }),
       getPeriodSummary: async ({ months, endMonthsAgo, bucket }) => {

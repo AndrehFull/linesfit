@@ -6,7 +6,7 @@ import { looksGarbled } from './text-quality.js';
 import { localDate, normalizeText } from '../util.js';
 import { runOffline } from './offline.js';
 
-const DEFAULT_MAX_STEPS = 6;
+const DEFAULT_MAX_STEPS = 7;
 const MAX_HISTORY = 16;
 /** chamadas de ferramenta atendidas por passo; o excedente recebe erro (controle de custo/abuso) */
 export const MAX_TOOL_CALLS_PER_STEP = 8;
@@ -21,6 +21,7 @@ function addUsage(a: LlmUsage | null, b: LlmUsage): LlmUsage {
 }
 
 const CLAIMS_PROPOSAL = /\b(?:deixei|criei|montei|fiz|coloquei|mandei|preparei)\b[^.!?\n]{0,80}\bpropost|\bpropus\b|\bproposta (?:criada|enviada|pronta)\b|\*\*proposta:?\*\*/;
+const RECORD_TOOLS = ['log_meal', 'log_progress', 'log_check_in'];
 const CLAIMS_RECORD = /\bregistrei\b|\bcorrigi\b|\bcorrigido:/;
 
 /** O que o texto diz que fez, mas nenhuma ferramenta confirmou nesta execução. */
@@ -28,7 +29,7 @@ export function unmetClaim(text: string, state: Pick<ToolRunState, 'proposalIds'
   const t = normalizeText(text);
   if (state.proposalIds.length) return null;
   if (CLAIMS_PROPOSAL.test(t)) return 'proposal';
-  return CLAIMS_RECORD.test(t) && !state.toolCalls.some((c) => c.name === 'log_meal' && c.ok) ? 'record' : null;
+  return CLAIMS_RECORD.test(t) && !state.toolCalls.some((c) => RECORD_TOOLS.includes(c.name) && c.ok) ? 'record' : null;
 }
 
 function newState(): ToolRunState {
@@ -162,7 +163,7 @@ export async function runCoachAgent(options: RunCoachOptions): Promise<CoachRunR
         // dizer que fez sem ter feito é o pior erro possível aqui: confere uma vez
         checked = true;
         messages.push({ role: 'assistant', content: text });
-        messages.push({ role: 'user', content: `[verificação do app, não é o usuário] Sua resposta diz que ${claim === 'proposal' ? 'há uma proposta, mas create_proposal' : 'algo foi registrado, mas log_meal'} não foi concluída nesta conversa. Se é o que ele pediu, chame a ferramenta agora. Depois escreva a resposta final completa para o usuário, sem citar esta verificação. Se você falava de algo antigo, repita a resposta.` });
+        messages.push({ role: 'user', content: `[verificação do app, não é o usuário] Sua resposta diz que ${claim === 'proposal' ? 'há uma proposta, mas nenhuma ferramenta de proposta (create_proposal, change_menu, delete_meal, log_workout)' : 'algo foi registrado, mas nenhuma ferramenta de registro (log_meal, log_progress, log_check_in, log_workout)'} foi concluída nesta conversa. Se é o que ele pediu, chame a ferramenta agora. Depois escreva a resposta final completa para o usuário, sem citar esta verificação. Se você falava de algo antigo, repita a resposta.` });
         continue;
       }
       if (claim && !(claim === 'proposal' && context.recentProposals?.some((p) => p.status === 'pending')) && !(claim === 'record' && context.mealsToday?.length)) {

@@ -1,14 +1,18 @@
 import { z } from 'zod';
-import { coachNoteSchema, createActivityRequestSchema, isoDate, mealTypeSchema, muscleGroupSchema, proposalKindSchema, proposalPayloadSchema, safetySeveritySchema } from '@linesfit/contracts';
-import type { ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
+import { basicProposalPayloadSchema, checkInRequestSchema, coachNoteSchema, createActivityRequestSchema, isoDate, mealTypeSchema, measurementsSchema, muscleGroupSchema, proposalKindSchema, safetySeveritySchema } from '@linesfit/contracts';
+import type { CheckInRequest, ProposalPayload, SafetySeverity, TrainingPlan, Workout } from '@linesfit/contracts';
 import type { CoachContext, CoachToolHandlers, LlmToolDefinition, ProposalDraft } from '../types.js';
 import { EXERCISES, findExercise, isAvoided, isEquipmentCompatible, searchExercises } from '../catalog.js';
 import { mapItem } from '../meal-analysis.js';
 import { formatPerformance } from '../progression.js';
 import { worksAtHome } from '../home-workout.js';
-import { dayNumber, localDate } from '../util.js';
+import { addDays, dayNumber, localDate } from '../util.js';
 import { looksGarbled } from './text-quality.js';
 import { energyFloorKcal } from '../nutrition.js';
+
+const menuMeal = mealTypeSchema.exclude(['other']);
+/** palavra em vez de null: o provedor descarta argumentos nulos e a chamada chegava incompleta */
+const dayOr = (word: string) => z.string().regex(new RegExp(`^(\\d{4}-\\d{2}-\\d{2}|${word})$`), `use YYYY-MM-DD ou "${word}"`);
 
 export const toolArgSchemas = {
   get_recent_workouts: z.object({ limit: z.number().int().min(1).max(20).default(5) }),
@@ -35,7 +39,48 @@ export const toolArgSchemas = {
     title: z.string().trim().min(3).max(120),
     rationale: z.string().trim().min(3).max(1000),
     evidence: z.array(z.string().max(300)).min(1).max(8),
-    payload: proposalPayloadSchema,
+    payload: basicProposalPayloadSchema,
+  }),
+  get_menu: z.object({ days: z.number().int().min(1).max(7).default(7) }),
+  change_menu: z.object({
+    title: z.string().trim().min(3).max(120).describe('ex.: "Jantar de quinta: omelete"'),
+    rationale: z.string().trim().min(3).max(500),
+    changes: z.array(z.object({
+      mealType: menuMeal,
+      when: dayOr('always').describe('YYYY-MM-DD do dia da troca, ou "always" para todos os dias'),
+      title: z.string().trim().min(2).max(80).describe('nome curto do prato'),
+      foods: z.array(z.object({
+        name: z.string().trim().min(2).max(80),
+        grams: z.number().positive().max(2000).optional().describe('SÓ se ele disse a quantidade ("3 ovos" = 150); sem isso o app calcula para bater a meta'),
+        estimate: z.object({
+          grams: z.number().positive().max(2000), energyKcal: z.number().min(0).max(4000), proteinGrams: z.number().min(0).max(300), carbohydrateGrams: z.number().min(0).max(500), fatGrams: z.number().min(0).max(300),
+        }).optional().describe('porção comum e seus valores; só para prato ou alimento incomum, que pode não estar na tabela'),
+      })).min(1).max(10),
+    })).max(8).optional(),
+    resets: z.array(z.object({ mealType: z.enum([...menuMeal.options, 'all']).describe('all = cardápio todo'), when: dayOr('all').describe('YYYY-MM-DD ou "all" = todas as trocas') })).max(8).optional().describe('volta ao cardápio automático'),
+    mealsPerDay: z.number().int().min(2).max(6).optional(),
+  }),
+  get_meal_history: z.object({
+    from: isoDate.optional().describe('padrão: 13 dias antes de to'), to: isoDate.optional().describe('padrão: hoje'),
+    food: z.string().trim().min(3).max(40).optional().describe('só refeições com este alimento, ex.: "pizza"'),
+  }),
+  delete_meal: z.object({ mealId: z.string().uuid() }),
+  log_progress: z.object({
+    date: isoDate.optional().describe('padrão: hoje'), weightKg: z.number().min(30).max(300).optional(),
+    measurements: measurementsSchema.optional().describe('em cm'),
+    confirmed: z.boolean().default(false).describe('true só depois que ele confirmar um peso que o app estranhou'),
+  }),
+  log_check_in: checkInRequestSchema.omit({ stress: true, painLocations: true, notes: true }).partial().extend({
+    stress: z.number().int().min(1).max(5).optional(), painLocations: checkInRequestSchema.shape.painLocations.unwrap().optional(), notes: z.string().max(500).optional(),
+  }),
+  log_workout: z.object({
+    date: isoDate.optional().describe('dia em que treinou; padrão: hoje'), name: z.string().trim().min(3).max(60),
+    dayKey: z.string().max(4).nullable().default(null).describe('dia do plano que ele fez; omita se foi treino livre'),
+    perceivedEffort: z.number().min(1).max(10).nullable().default(null).describe('só se ele disse, de 1 a 10'),
+    exercises: z.array(z.object({
+      exerciseId: z.string().min(1).max(80),
+      sets: z.array(z.object({ loadKg: z.number().min(0).max(1000).nullable().default(null).describe('omita se foi só o peso do corpo ou ele não disse'), repetitions: z.number().int().min(1).max(100) })).min(1).max(10),
+    })).min(1).max(15),
   }),
   log_meal: z.object({
     mealType: mealTypeSchema,
@@ -72,6 +117,13 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   save_memory_note: 'Salva uma nota de memória durável sobre o usuário (lesão, preferência, rotina, objetivo, nutrição). Use só para fatos relevantes e duradouros. Se o fato muda algo que já está em memory, informe replaces.',
   create_proposal: 'Cria uma proposta de mudança para o usuário aprovar. Nunca altere o plano sem proposta. payload.type deve corresponder a kind (none, log_activity, add_exercise e today_workout → other). Para incluir um exercício num dia do plano, use add_exercise; para pôr no lugar de outro, swap_exercise. Para registrar corrida, esteira ou outra atividade que ele contou, use log_activity. exerciseIds devem existir no catálogo e no plano.',
   log_meal: 'Registra na hora uma refeição que o usuário contou que comeu (1 chamada por refeição). O app recalcula os valores pela tabela de alimentos.',
+  get_menu: 'Cardápio de hoje e dos próximos dias que o app mostra em Plano alimentar, com as trocas já combinadas (custom). Use antes de falar do cardápio.',
+  change_menu: 'Cria a proposta de mudança no cardápio: trocar uma refeição de um dia, fixar uma refeição para sempre, montar vários dias, mudar quantas refeições por dia ou voltar ao automático. Você escolhe os alimentos; o app calcula as quantidades. Junte tudo numa chamada só.',
+  get_meal_history: 'O que ele registrou de comida num período (até 92 dias): total por dia, médias, alimentos mais comuns e, em até 5 dias ou buscando um alimento, as refeições com id e itens.',
+  delete_meal: 'Cria a proposta de apagar uma refeição registrada (ele confirma com um toque). Pegue o id em mealsToday, mealsRecent ou get_meal_history.',
+  log_progress: 'Registra na hora o peso e/ou medidas que ele informou. Um registro por dia: se já houver, corrige.',
+  log_check_in: 'Registra ou corrige o check-in de hoje (sono, energia, dor muscular e estresse de 1 a 5; dores). Mande só o que ele disse.',
+  log_workout: 'Cria a proposta de registrar um treino que ele JÁ fez fora do app (exercícios, cargas e repetições), para ele confirmar. exerciseIds do catálogo.',
   flag_safety: 'Registra um sinal de segurança (dor aguda, sintomas, transtorno alimentar etc.).',
 };
 
@@ -109,7 +161,7 @@ export function compactPlan(plan: TrainingPlan | null): Record<string, unknown> 
 
 const PAYLOAD_KIND: Record<ProposalPayload['type'], ProposalDraft['kind']> = {
   swap_exercise: 'swap_exercise', adjust_volume: 'adjust_volume', deload: 'deload', new_block: 'new_block',
-  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', add_exercise: 'other', today_workout: 'other', none: 'other',
+  reduce_days: 'reduce_days', nutrition_target: 'nutrition_target', log_activity: 'other', add_exercise: 'other', today_workout: 'other', menu_change: 'other', delete_meal: 'other', log_workout: 'other', none: 'other',
 };
 
 /** semantic checks beyond the zod schema; returns an error message or null */
@@ -187,7 +239,8 @@ export function validateActivity(p: ProposalDraft, context: Pick<CoachContext, '
 }
 
 export function proposalKey(payload: ProposalPayload): string {
-  return JSON.stringify(payload, [...Object.keys(payload), 'exerciseId', 'sets'].sort());
+  return JSON.stringify(payload, (_key, value: unknown) => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
 }
 
 /* ----------------------------- executor -------------------------------- */
@@ -216,7 +269,9 @@ const MAX_RESULT_CHARS = 6000;
  * Limites de escrita por execução do agente. Mesmo com prompt injection (texto do usuário, notas de memória),
  * uma execução não consegue inundar a memória, as propostas ou os sinais de segurança.
  */
-export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2, log_meal: 6 } as const;
+export const MAX_WRITES_PER_RUN = { save_memory_note: 3, create_proposal: 2, flag_safety: 2, log_meal: 6, change_menu: 2, delete_meal: 2, log_workout: 2, log_progress: 3, log_check_in: 2 } as const;
+/** todas criam proposta e dividem o mesmo limite */
+const PROPOSAL_TOOLS: readonly string[] = ['create_proposal', 'change_menu', 'delete_meal', 'log_workout'];
 function serialize(value: unknown): string {
   const s = JSON.stringify(value);
   return s.length > MAX_RESULT_CHARS ? `${s.slice(0, MAX_RESULT_CHARS)}…(truncado)` : s;
@@ -244,7 +299,7 @@ export async function executeTool(name: string, rawArgs: string, tools: CoachToo
     if (looksGarbled(JSON.stringify(parsed.data), JSON.stringify(context))) return fail('o texto veio com caracteres corrompidos; reescreva em português e chame de novo');
     const limit = MAX_WRITES_PER_RUN[toolName as keyof typeof MAX_WRITES_PER_RUN];
     const used = toolName === 'save_memory_note' ? state.noteIds.length
-      : toolName === 'create_proposal' ? state.proposalIds.length
+      : PROPOSAL_TOOLS.includes(toolName) ? state.proposalIds.length
         : state.toolCalls.filter((c) => c.name === toolName && c.ok).length;
     if (used >= limit) return fail(`limite de ${limit} chamada(s) de ${toolName} por execução atingido; não tente de novo`);
   }
@@ -259,6 +314,15 @@ export async function executeTool(name: string, rawArgs: string, tools: CoachToo
   } catch (err) {
     return fail(`erro ao executar ferramenta: ${err instanceof Error ? err.message.slice(0, 200) : 'desconhecido'}`);
   }
+}
+
+async function propose(draft: ProposalDraft, tools: CoachToolHandlers, state: ToolRunState): Promise<{ ok: true; id: string; status: string } | { ok: false; error: string }> {
+  const key = proposalKey(draft.payload);
+  if (state.proposalKeys.has(key)) return { ok: false, error: 'proposta duplicada nesta conversa' };
+  const { id } = await tools.createProposal(draft);
+  state.proposalKeys.add(key);
+  state.proposalIds.push(id);
+  return { ok: true, id, status: 'AGUARDANDO o toque dele no cartão: nada foi gravado ainda. Não diga que salvou, registrou, apagou ou mudou.' };
 }
 
 async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers, context: CoachContext, state: ToolRunState): Promise<unknown> {
@@ -334,12 +398,80 @@ async function runParsed(name: ToolName, args: unknown, tools: CoachToolHandlers
       const draft: ProposalDraft = { kind: a.kind, title: a.title, rationale: a.rationale, evidence: a.evidence, payload: a.payload };
       const error = validateProposal(draft, context.activePlan) ?? validateNutritionFloor(draft, context) ?? validateActivity(draft, context);
       if (error) return { ok: false, error };
-      const key = proposalKey(draft.payload);
-      if (state.proposalKeys.has(key)) return { ok: false, error: 'proposta duplicada nesta conversa' };
-      const { id } = await tools.createProposal(draft);
-      state.proposalKeys.add(key);
-      state.proposalIds.push(id);
-      return { ok: true, id };
+      return propose(draft, tools, state);
+    }
+    case 'get_menu': {
+      const a = args as z.infer<typeof toolArgSchemas.get_menu>;
+      return { days: await tools.getMenu({ days: a.days }) };
+    }
+    case 'change_menu': {
+      const a = args as z.infer<typeof toolArgSchemas.change_menu>;
+      const draft = await tools.draftMenuChange({
+        mealsPerDay: a.mealsPerDay,
+        resets: a.resets?.map((r) => ({ mealType: r.mealType === 'all' ? null : r.mealType, date: r.when === 'all' ? null : r.when })),
+        changes: a.changes?.map(({ when, ...c }) => ({ ...c, date: when === 'always' ? null : when })),
+      });
+      if (!draft.ok) return draft;
+      const made = await propose({ kind: 'other', title: a.title, rationale: a.rationale, evidence: [], payload: draft.payload }, tools, state);
+      return made.ok ? { ...made, meals: draft.meals, mealsPerDay: draft.payload.mealsPerDay } : made;
+    }
+    case 'get_meal_history': {
+      const a = args as z.infer<typeof toolArgSchemas.get_meal_history>;
+      const today = localDate(context.now, tz);
+      const to = a.to && a.to < today ? a.to : today;
+      const from = a.from ?? addDays(to, a.food ? -91 : -13);
+      const span = dayNumber(to) - dayNumber(from) + 1;
+      if (span < 1) return { ok: false, error: 'from precisa ser antes de to' };
+      if (span > 92) return { ok: false, error: 'período de no máximo 92 dias; para mais, use get_period_summary' };
+      const h = await tools.getMealHistory({ from, to, ...(a.food ? { food: a.food } : {}) });
+      if (a.food) return { from, to, food: a.food, times: h.days.reduce((n, d) => n + d.meals.length, 0), meals: h.days.flatMap((d) => d.meals.map((m) => ({ date: d.date, ...m }))).slice(-20) };
+      return { from, to, daysLogged: h.daysLogged, avgKcal: h.avgKcal, avgProteinG: h.avgProteinG, topFoods: h.topFoods, days: span <= 5 ? h.days : h.days.map((d) => `${d.date}: ${d.kcal} kcal, ${d.proteinG} g prot, ${d.meals.length} refeições`) };
+    }
+    case 'delete_meal': {
+      const a = args as z.infer<typeof toolArgSchemas.delete_meal>;
+      const meal = await tools.findMeal({ id: a.mealId });
+      if (!meal) return { ok: false, error: 'refeição não encontrada; confira o id' };
+      const summary = meal.items.join(', ').slice(0, 400);
+      const made = await propose({ kind: 'other', title: `Apagar refeição de ${meal.date.slice(8)}/${meal.date.slice(5, 7)}`, rationale: `Sai do dia: ${meal.kcal} kcal e ${meal.proteinG} g de proteína.`, evidence: [], payload: { type: 'delete_meal', mealId: a.mealId, date: meal.date, mealType: meal.mealType, summary } }, tools, state);
+      return made.ok ? { ...made, meal } : made;
+    }
+    case 'log_progress': {
+      const a = args as z.infer<typeof toolArgSchemas.log_progress>;
+      const measurements = a.measurements ?? {};
+      if (a.weightKg === undefined && !Object.keys(measurements).length) return { ok: false, error: 'informe o peso ou alguma medida' };
+      const today = localDate(context.now, tz);
+      const date = a.date ?? today;
+      const age = dayNumber(today) - dayNumber(date);
+      if (age < 0 || age > 60) return { ok: false, error: `date ${date} precisa estar entre hoje e 60 dias atrás` };
+      const r = await tools.logProgress({ date, weightKg: a.weightKg, measurements, confirmed: a.confirmed });
+      if ('suspicious' in r) return { ok: false, error: `peso muito diferente do último registrado (${r.lastKg} kg); pergunte se está certo e, se ele confirmar, mande confirmed true` };
+      return { ok: true, ...r, date, weightKg: a.weightKg, measurements };
+    }
+    case 'log_check_in': {
+      const a = args as Partial<CheckInRequest>;
+      if (!Object.keys(a).length) return { ok: false, error: 'nada para registrar' };
+      const r = await tools.logCheckIn(a);
+      if ('missing' in r) return { ok: false, error: `nada foi gravado (ainda não há check-in hoje); não diga que anotou. Pergunte em uma frase (nota de 1 a 5): ${r.missing.join(', ')}` };
+      const c = r.checkIn;
+      return { ok: true, scales: CHECK_IN_SCALES, checkIn: { sleep: c.sleepQuality, sleepHours: c.sleepHours, energy: c.energy, soreness: c.soreness, stress: c.stress, pain: c.painLocations, notes: c.notes } };
+    }
+    case 'log_workout': {
+      const a = args as z.infer<typeof toolArgSchemas.log_workout>;
+      const today = localDate(context.now, tz);
+      const date = a.date ?? today;
+      const age = dayNumber(today) - dayNumber(date);
+      if (age < 0 || age > 30) return { ok: false, error: `date ${date} precisa estar entre hoje e 30 dias atrás` };
+      const ids = a.exercises.map((e) => e.exerciseId);
+      const missing = ids.filter((id) => !findExercise(id));
+      if (missing.length) return { ok: false, error: `exerciseIds fora do catálogo: ${missing.join(', ')}; use search_exercises` };
+      if (new Set(ids).size !== ids.length) return { ok: false, error: 'há exercício repetido na lista; junte as séries' };
+      if (a.dayKey && !context.activePlan?.content.days.some((d) => d.key === a.dayKey)) return { ok: false, error: `dayKey "${a.dayKey}" não existe no plano ativo (use null para treino livre)` };
+      const sets = a.exercises.reduce((n, e) => n + e.sets.length, 0);
+      const made = await propose({
+        kind: 'other', title: `Registrar treino: ${a.name}`, rationale: 'Confira as cargas e repetições. Ao aceitar, entra no seu histórico e na progressão.', evidence: [],
+        payload: { type: 'log_workout', date, name: a.name, dayKey: a.dayKey, perceivedEffort: a.perceivedEffort, exercises: a.exercises },
+      }, tools, state);
+      return made.ok ? { ...made, date, totalSets: sets } : made;
     }
     case 'log_meal': {
       const a = args as z.infer<typeof toolArgSchemas.log_meal>;

@@ -2,6 +2,8 @@
  * Interface pública do engine. CONTRATO entre o time Coach (implementa) e o time API (consome).
  * Não alterar assinaturas sem atualizar os dois lados.
  */
+import type { CheckInRequest, Measurements } from '@linesfit/contracts';
+import type { MenuDraft, MenuRequest } from './menu.js';
 import type {
   Activity, BodyScan, CardioSuggestion, Alert, CheckIn, CoachNote, CoachProposal, CoachTrigger, Exercise, Food, Goal, Interview, LoadSuggestion, Meal,
   MealAnalysis, MealItemInput, MealType, MetricLine, MuscleState, NutritionTargets, PlanExercise, ProgressEntry, ProposalKind,
@@ -113,6 +115,12 @@ export interface KieConfig {
 
 /* ---------------------------- Coach -------------------------------- */
 
+export interface MenuDayView { date: string; meals: Array<{ meal: MealType; status: 'open' | 'done'; custom: 'day' | 'always' | null; title: string | null; kcal: number | null; proteinG: number | null; items: string[] }> }
+export interface MealHistory {
+  daysLogged: number; avgKcal: number | null; avgProteinG: number | null;
+  days: Array<{ date: string; kcal: number; proteinG: number; meals: LoggedMeal[] }>;
+  topFoods: Array<{ name: string; times: number }>;
+}
 export interface LoggedMeal { id: string; mealType: MealType; kcal: number; proteinG: number; items: string[] }
 
 export interface CoachContext {
@@ -189,6 +197,16 @@ export interface CoachToolHandlers {
   getProgress(args: { days: number }): Promise<ProgressEntry[]>;
   getNutritionDay(args: { date: string }): Promise<{ energyKcal: number; proteinGrams: number; carbohydrateGrams: number; fatGrams: number; targets: NutritionTargets | null; suggestedMenu?: Array<{ meal: string; options: string[] }>; meals?: LoggedMeal[] }>;
   logMeal(args: { mealType: MealType; date: string; time?: string | undefined; items: MealItemInput[]; source: 'manual' | 'photo'; replacesMealId?: string | undefined }): Promise<{ id: string; duplicate: boolean }>;
+  /** cardápio de hoje e dos próximos dias, já com as trocas combinadas */
+  getMenu(args: { days: number }): Promise<MenuDayView[]>;
+  /** calcula a mudança de cardápio pedida, sem gravar */
+  draftMenuChange(request: MenuRequest): Promise<MenuDraft>;
+  getMealHistory(args: { from: string; to: string; food?: string | undefined }): Promise<MealHistory>;
+  findMeal(args: { id: string }): Promise<(LoggedMeal & { date: string }) | null>;
+  /** uma pesagem por dia: a do mesmo dia é corrigida. `suspicious` = muito diferente da última e não gravada */
+  logProgress(args: { date: string; weightKg?: number | undefined; measurements: Measurements; confirmed: boolean }): Promise<{ id: string; updated: boolean } | { suspicious: true; lastKg: number }>;
+  /** check-in de hoje; o que não vier fica como já estava. Devolve o que falta quando ainda não há check-in */
+  logCheckIn(args: Partial<CheckInRequest>): Promise<{ checkIn: CheckIn } | { missing: string[] }>;
   getCheckIns(args: { days: number }): Promise<CheckIn[]>;
   getPeriodSummary(args: { months: number; endMonthsAgo: number; bucket: 'week' | 'month' }): Promise<PeriodSummary[]>;
   searchHistory(args: { query: string; limit: number }): Promise<HistoryHit[]>;

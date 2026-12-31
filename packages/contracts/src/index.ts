@@ -469,8 +469,23 @@ export const menuSlotSchema = z.object({
   status: z.enum(['open', 'done']),
   /** a primeira é a sugestão do dia; as outras são trocas equivalentes */
   options: z.array(mealOptionSchema),
+  /** a primeira opção foi combinada com o coach (só nesse dia ou sempre) */
+  custom: z.object({ id: uuidSchema, scope: z.enum(['day', 'always']) }).nullish(),
 });
 export type MenuSlot = z.infer<typeof menuSlotSchema>;
+
+/** Refeição do cardápio combinada com o coach. `fixed`: quantidade escolhida pelo usuário; as outras o app ajusta à meta. */
+export const menuChangeSchema = z.object({
+  mealType: mealTypeSchema.exclude(['other']),
+  /** null = todos os dias */
+  date: isoDate.nullable(),
+  title: z.string().trim().min(2).max(80),
+  items: z.array(mealItemInputSchema.extend({ fixed: z.boolean() })).min(1).max(10),
+});
+export type MenuChange = z.infer<typeof menuChangeSchema>;
+/** mealType null = o cardápio todo; date null = todas as trocas dessa refeição */
+export const menuResetSchema = z.object({ mealType: mealTypeSchema.exclude(['other']).nullable(), date: isoDate.nullable() });
+export type MenuReset = z.infer<typeof menuResetSchema>;
 
 export const nutritionMenuSchema = z.object({
   date: isoDate,
@@ -716,7 +731,8 @@ export const proposalKindSchema = z.enum(['swap_exercise', 'adjust_volume', 'del
 export type ProposalKind = z.infer<typeof proposalKindSchema>;
 
 /** Payloads aplicáveis automaticamente ao aceitar */
-export const proposalPayloadSchema = z.discriminatedUnion('type', [
+/** os que o coach monta direto em create_proposal; os demais vêm de ferramentas próprias */
+export const basicProposalPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('swap_exercise'), dayKey: z.string(), fromExerciseId: z.string(), toExerciseId: z.string() }),
   z.object({ type: z.literal('add_exercise'), dayKey: z.string(), exerciseId: z.string(), sets: z.number().int().min(1).max(6) }),
   z.object({ type: z.literal('adjust_volume'), dayKey: z.string(), exerciseId: z.string(), sets: z.number().int().min(1).max(10) }),
@@ -727,10 +743,28 @@ export const proposalPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('log_activity'), date: isoDate, ...activityFields }),
   /** treino avulso só para hoje; dayKey = dia do plano que ele substitui (null = extra) */
   z.object({
-    type: z.literal('today_workout'), name: z.string().trim().min(3).max(60), dayKey: z.string().max(4).nullable(),
+    type: z.literal('today_workout'), name: z.string().trim().min(3).max(60), dayKey: z.string().max(4).nullable().default(null),
     exercises: z.array(z.object({ exerciseId: z.string(), sets: z.number().int().min(1).max(6) })).min(1).max(12),
   }),
   z.object({ type: z.literal('none') }),
+]);
+export const proposalPayloadSchema = z.discriminatedUnion('type', [
+  ...basicProposalPayloadSchema.options,
+  z.object({
+    type: z.literal('menu_change'), mealsPerDay: z.number().int().min(2).max(6).nullable(), resets: z.array(menuResetSchema).max(8),
+    /** before = o que estava no cardápio; os totais são os do dia em que a proposta foi feita */
+    changes: z.array(menuChangeSchema.extend({ before: z.string().nullable(), energyKcal: z.number(), proteinGrams: z.number() })).max(8),
+  }),
+  z.object({ type: z.literal('delete_meal'), mealId: uuidSchema, date: isoDate, mealType: mealTypeSchema, summary: z.string().max(400) }),
+  /** treino já feito, contado na conversa */
+  z.object({
+    type: z.literal('log_workout'), date: isoDate, name: z.string().trim().min(3).max(60), dayKey: z.string().max(4).nullable(),
+    perceivedEffort: z.number().min(1).max(10).nullable(),
+    exercises: z.array(z.object({
+      exerciseId: z.string().max(80),
+      sets: z.array(z.object({ loadKg: z.number().min(0).max(1000).nullable(), repetitions: z.number().int().min(1).max(100) })).min(1).max(10),
+    })).min(1).max(15),
+  }),
 ]);
 export type ProposalPayload = z.infer<typeof proposalPayloadSchema>;
 
@@ -844,6 +878,7 @@ export const exportSchema = z.object({
   checkIns: z.array(checkInSchema),
   meals: z.array(mealSchema),
   activities: z.array(activitySchema).default([]),
+  menuChanges: z.array(menuChangeSchema).default([]),
   coachMessages: z.array(coachMessageSchema),
   coachNotes: z.array(coachNoteSchema),
   proposals: z.array(coachProposalSchema),
@@ -919,6 +954,7 @@ export const API_ROUTES = {
   analyzeMeal: 'POST /v1/meals/analyze',
   describeMeal: 'POST /v1/meals/describe',
   nutritionMenu: 'GET /v1/nutrition/menu',
+  resetMenuChange: 'DELETE /v1/nutrition/menu-changes/:id',
   nutritionWeek: 'GET /v1/nutrition/week',
   foods: 'GET /v1/foods?q=',
   status: 'GET /v1/insights/status',

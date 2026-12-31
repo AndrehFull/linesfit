@@ -420,6 +420,8 @@ button.quick-log__text { color: var(--text-3); }
 .week-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .week-days .chip { flex: none; text-transform: capitalize; }
 .diet-meal { padding: var(--s-3) 0; border-top: 1px solid var(--border); }
+.diet-meal__custom { margin-top: var(--s-2); }
+.proposal__menu .diet-meal { padding: var(--s-2) 0; }
 .diet-meal:first-of-type { border-top: 0; }
 .update-card { margin-bottom: var(--s-4); }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }

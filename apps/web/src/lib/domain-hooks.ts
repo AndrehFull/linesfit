@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
+import type { ProposalPayload } from '@linesfit/contracts';
 import { useRouter } from 'next/navigation';
 import { getApi } from './api';
 import { invalidate, useApi } from './api/hooks';
@@ -14,14 +15,18 @@ export function useExerciseNames(): Record<string, string> {
 }
 
 /** Aceitar/recusar proposta com revalidação de tudo que pode mudar. */
+const DONE: Partial<Record<ProposalPayload['type'], string>> = {
+  log_activity: 'Atividade registrada', menu_change: 'Cardápio atualizado', delete_meal: 'Refeição apagada', log_workout: 'Treino registrado',
+};
+
 export function useProposalActions() {
   const toast = useToast();
   const router = useRouter();
-  const refresh = () => invalidate('coach', 'today', 'plan', 'plans', 'targets', 'nutrition', 'body', 'activities', 'workouts');
+  const refresh = () => invalidate('coach', 'today', 'plan', 'plans', 'targets', 'nutrition', 'body', 'activities', 'workouts', 'profile', 'status');
   const accept = useCallback(async (id: string) => {
     try {
       const r = await getApi().acceptProposal(id);
-      toast.show(r.workoutId ? 'Treino pronto. Bom treino!' : r.plan ? `Plano atualizado para a versão ${r.plan.version}` : r.targets ? 'Metas nutricionais atualizadas' : r.proposal.payload.type === 'log_activity' ? 'Atividade registrada' : 'Proposta aceita', 'success');
+      toast.show(r.workoutId ? 'Treino pronto. Bom treino!' : r.plan ? `Plano atualizado para a versão ${r.plan.version}` : r.targets ? 'Metas nutricionais atualizadas' : DONE[r.proposal.payload.type] ?? 'Proposta aceita', 'success');
       await refresh();
       if (r.workoutId) router.push(`/treino/${r.workoutId}`);
       return r;

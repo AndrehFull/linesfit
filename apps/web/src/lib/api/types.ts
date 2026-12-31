@@ -49,6 +49,7 @@ export interface LinesFitApi {
   describeMeal(body: DescribeMealRequest): Promise<MealAnalysis>;
   nutritionMenu(): Promise<NutritionMenu>;
   nutritionWeek(): Promise<NutritionWeek>;
+  resetMenuChange(id: string): Promise<void>;
   aiStatus(refresh?: boolean): Promise<AiStatus>;
   updateStatus(refresh?: boolean): Promise<UpdateStatus>;
   applyUpdate(): Promise<UpdateStatus>;

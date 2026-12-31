@@ -5,16 +5,28 @@ import { coachContext, recordingTools } from './fixtures.js';
 const call = (name: string, args: unknown, id = `c-${name}`) => ({ toolCalls: [{ id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }] });
 
 describe('toolDefinitions', () => {
-  it('14 ferramentas com JSON Schema', () => {
+  it('21 ferramentas com JSON Schema', () => {
     const defs = toolDefinitions();
     expect(defs.map((d) => d.name).sort()).toEqual([
-      'create_proposal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'log_meal', 'save_memory_note', 'search_exercises', 'search_history',
+      'change_menu', 'create_proposal', 'delete_meal', 'flag_safety', 'get_active_plan', 'get_check_ins', 'get_exercise_history', 'get_meal_history', 'get_menu', 'get_metrics', 'get_nutrition_day', 'get_period_summary', 'get_progress', 'get_recent_workouts', 'log_check_in', 'log_meal', 'log_progress', 'log_workout', 'save_memory_note', 'search_exercises', 'search_history',
     ]);
     for (const d of defs) {
       expect(d.parameters.type).toBe('object');
       expect(d.parameters).not.toHaveProperty('$schema');
       expect(d.description.length).toBeGreaterThan(10);
     }
+  });
+
+  it('nenhum argumento obrigatório aceita null: o provedor descarta nulos e a chamada chegaria incompleta', () => {
+    const bad: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as { required?: string[]; properties?: Record<string, { anyOf?: Array<{ type?: string }> }> };
+      for (const key of n.required ?? []) if (n.properties?.[key]?.anyOf?.some((x) => x.type === 'null')) bad.push(`${path}.${key}`);
+      for (const [k, v] of Object.entries(node)) walk(v, `${path}.${k}`);
+    };
+    for (const d of toolDefinitions()) walk(d.parameters, d.name);
+    expect(bad).toEqual([]);
   });
 });
 
@@ -31,7 +43,7 @@ describe('runCoachAgent com LLM', () => {
     expect(r.model).toBe('mock-model');
     expect(r.provider).toBe('mock');
     expect(r.promptVersion).toBe(COACH_PROMPT_VERSION);
-    expect(COACH_PROMPT_VERSION).toBe('coach-v7');
+    expect(COACH_PROMPT_VERSION).toBe('coach-v8');
     // segunda chamada recebeu o resultado da ferramenta
     const second = llm.calls[1]!.messages;
     const toolMsg = second.find((m) => m.role === 'tool')!;
@@ -40,7 +52,7 @@ describe('runCoachAgent com LLM', () => {
     // system prompt + contexto + ferramentas
     expect(String(llm.calls[0]!.messages[0]!.content)).toMatch(/personal trainer/);
     expect(String(llm.calls[0]!.messages[1]!.content)).toMatch(/"goal":"hypertrophy"/);
-    expect(llm.calls[0]!.options.tools).toHaveLength(14);
+    expect(llm.calls[0]!.options.tools).toHaveLength(21);
     expect(llm.calls[0]!.messages.at(-1)).toEqual({ role: 'user', content: 'como está meu supino?' });
   });
 

@@ -131,7 +131,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
         return [...(prev ?? []), ...r.messages.filter((m) => !ids.has(m.id))];
       });
       if (r.proposals.length) mutateCache<CoachProposal[]>('coach:proposals', (prev) => [...r.proposals, ...(prev ?? [])]);
-      void invalidate('coach:notes', 'today', 'nutrition', 'status');
+      void invalidate('coach:notes', 'today', 'nutrition', 'status', 'progress', 'body', 'checkin');
     } catch (e) {
       setText(t);
       setPhotos(sent);
@@ -160,7 +160,7 @@ function Chat({ onMode }: { onMode: (m: 'llm' | 'offline') => void }) {
         {msgs.error && !msgs.data ? <ErrorState error={msgs.error} onRetry={() => void msgs.reload()} /> : !msgs.data ? (
           <div className="stack"><Skeleton height={80} width="80%" /><Skeleton height={48} width="60%" className="skel--right" /><Skeleton height={120} width="85%" /></div>
         ) : !list.length && !sending ? (
-          <EmptyState icon="coach" title="Comece a conversa">Conte o que comeu e eu registro, diga como foi o treino, relate dores ou sono ruim, ou peça para trocar um exercício.</EmptyState>
+          <EmptyState icon="coach" title="Comece a conversa">Conte o que comeu, seu peso ou como foi o treino, e eu registro. Peça também para trocar um exercício ou uma refeição do cardápio.</EmptyState>
         ) : null}
         {list.map((m, i) => {
           const prev = list[i - 1];
